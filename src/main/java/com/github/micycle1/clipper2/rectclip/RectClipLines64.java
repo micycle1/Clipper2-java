@@ -1,5 +1,7 @@
 package com.github.micycle1.clipper2.rectclip;
 
+import java.util.List;
+
 import com.github.micycle1.clipper2.Clipper;
 import com.github.micycle1.clipper2.core.Path64;
 import com.github.micycle1.clipper2.core.Paths64;
@@ -22,7 +24,8 @@ public class RectClipLines64 extends RectClip64 {
 		super(rect);
 	}
 
-	public Paths64 execute(Paths64 paths) {
+	@Override
+	public Paths64 execute(List<Path64> paths) {
 		Paths64 res = new Paths64();
 		if (rect_.isEmpty()) {
 			return res;
@@ -56,10 +59,10 @@ public class RectClipLines64 extends RectClip64 {
 			return res;
 		}
 		op = op.next;
-		res.add(op.pt);
+		res.add(new Point64(op.pt));
 		OutPt2 p2 = op.next;
 		while (p2 != op) {
-			res.add(p2.pt);
+			res.add(new Point64(p2.pt));
 			p2 = p2.next;
 		}
 		return res;
@@ -117,16 +120,16 @@ public class RectClipLines64 extends RectClip64 {
 			if (loc == Location.inside) {
 				add(ip, true);
 			} else if (prev != Location.inside) {
+				// passing right through rect. 'ip' here will be the second intersect pt but
+				// we'll also need the first intersect pt (ip2)
 				Point64 ip2RefObject = new Point64();
-				IntersectionResult crossRes2 = getIntersection(rectPath_, prevPt, path.get(i), prev, ip2RefObject);
-				if (crossRes2.intersects) {
-					add(ip2RefObject, true);
-				}
-				add(ip, true);
+				getIntersection(rectPath_, prevPt, path.get(i), prev, ip2RefObject);
+				add(ip2RefObject, true);
+				add(ip);
 			} else {
 				add(ip);
 			}
-			i++;
+			// no i++ here; getNextLocation will advance on the next loop
 		}
 	}
 }

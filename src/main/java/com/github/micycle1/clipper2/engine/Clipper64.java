@@ -39,13 +39,14 @@ public class Clipper64 extends ClipperBase {
 		solutionClosed.clear();
 		solutionOpen.clear();
 		try {
-			ExecuteInternal(clipType, fillRule);
-			BuildPaths(solutionClosed, solutionOpen);
+			if (ExecuteInternal(clipType, fillRule, false)) {
+				BuildPaths(solutionClosed, solutionOpen);
+			}
 		} catch (Exception e) {
 			succeeded = false;
+		} finally {
+			ClearSolutionOnly();
 		}
-
-		ClearSolutionOnly();
 		return succeeded;
 	}
 
@@ -75,15 +76,15 @@ public class Clipper64 extends ClipperBase {
 	public final boolean execute(ClipType clipType, FillRule fillRule, PolyTree64 polytree, Paths64 openPaths) {
 		polytree.clear();
 		openPaths.clear();
-		usingPolytree = true;
 		try {
-			ExecuteInternal(clipType, fillRule);
-			BuildTree(polytree, openPaths);
+			if (ExecuteInternal(clipType, fillRule, true)) {
+				BuildTree(polytree, openPaths);
+			}
 		} catch (Exception e) {
 			succeeded = false;
+		} finally {
+			ClearSolutionOnly();
 		}
-
-		ClearSolutionOnly();
 		return succeeded;
 	}
 

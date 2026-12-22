@@ -471,6 +471,10 @@ public final class Clipper {
 	 * With open paths (polylines), including {@link EndType#Joined}, delta
 	 * specifies the width of the inflated line.
 	 * <p>
+	 * Outer polygons in the solution are always positively oriented (and holes
+	 * negatively), whatever the orientation of the input. The solution will be empty
+	 * when coordinates exceed the permitted range.
+	 * <p>
 	 * Caution: Offsetting self-intersecting polygons may produce unexpected
 	 * results.
 	 *
@@ -793,8 +797,9 @@ public final class Clipper {
 	}
 
 	public static Rect64 scaleRect(RectD rec, double scale) {
-		Rect64 result = new Rect64((long) (rec.left * scale), (long) (rec.top * scale), (long) (rec.right * scale), (long) (rec.bottom * scale));
-		return result;
+		// rounded, as path coordinates are when they're scaled
+		return new Rect64(InternalClipper.round(rec.left * scale), InternalClipper.round(rec.top * scale), InternalClipper.round(rec.right * scale),
+				InternalClipper.round(rec.bottom * scale));
 	}
 
 	public static Path64 scalePath(Path64 path, double scale) {
@@ -1191,8 +1196,11 @@ public final class Clipper {
 			}
 		}
 
-		if (isClosedPath && pointsNearEqual(lastPt, result.get(0), minEdgeLenSqrd)) {
-			result.remove(result.size() - 1);
+		if (isClosedPath) {
+			// nb: a path always keeps at least one vertex
+			while (result.size() > 1 && pointsNearEqual(result.get(result.size() - 1), result.get(0), minEdgeLenSqrd)) {
+				result.remove(result.size() - 1);
+			}
 		}
 
 		return result;
@@ -1212,8 +1220,11 @@ public final class Clipper {
 				result.add(lastPt);
 			}
 		}
-		if (isClosedPath && result.get(0).equals(lastPt)) {
-			result.remove(result.size() - 1);
+		if (isClosedPath) {
+			// nb: a path always keeps at least one vertex
+			while (result.size() > 1 && result.get(0).equals(result.get(result.size() - 1))) {
+				result.remove(result.size() - 1);
+			}
 		}
 		return result;
 	}
@@ -1266,10 +1277,10 @@ public final class Clipper {
 	}
 
 	public static double perpendicDistFromLineSqrd(Point64 pt, Point64 line1, Point64 line2) {
-		double a = (double) pt.x - line1.x;
-		double b = (double) pt.y - line1.y;
-		double c = (double) line2.x - line1.x;
-		double d = (double) line2.y - line1.y;
+		double a = (double) (pt.x - line1.x);
+		double b = (double) (pt.y - line1.y);
+		double c = (double) (line2.x - line1.x);
+		double d = (double) (line2.y - line1.y);
 		if (c == 0 && d == 0) {
 			return 0;
 		}
@@ -1889,17 +1900,17 @@ public final class Clipper {
 	 * @param radiusY the vertical radius.
 	 * @param steps the number of vertices to generate, or {@code 0} to choose
 	 *        automatically.
-	 * @return the approximated ellipse path.
+	 * @return the approximated ellipse path, or an empty path when a radius isn't
+	 *         positive and finite, when it needs too many vertices, or when it
+	 *         reaches beyond the permitted coordinate range.
 	 */
 	public static Path64 ellipse(Point64 center, double radiusX, double radiusY, int steps) {
-		if (radiusX <= 0) {
-			return new Path64();
-		}
 		if (radiusY <= 0) {
 			radiusY = radiusX;
 		}
-		if (steps <= 2) {
-			steps = (int) Math.ceil(Math.PI * Math.sqrt((radiusX + radiusY) / 2));
+		steps = getEllipseSteps(radiusX, radiusY, steps);
+		if (steps == 0 || !isInCoordRange(center.x + radiusX, center.y)) {
+			return new Path64();
 		}
 
 		double si = Math.sin(2 * Math.PI / steps);
@@ -1908,12 +1919,43 @@ public final class Clipper {
 		Path64 result = new Path64(steps);
 		result.add(new Point64(center.x + radiusX, center.y));
 		for (int i = 1; i < steps; ++i) {
-			result.add(new Point64(center.x + radiusX * dx, center.y + radiusY * dy));
+			double px = center.x + radiusX * dx;
+			double py = center.y + radiusY * dy;
+			if (!isInCoordRange(px, py)) {
+				return new Path64();
+			}
+			result.add(new Point64(px, py));
 			double x = dx * co - dy * si;
 			dy = dy * co + dx * si;
 			dx = x;
 		}
 		return result;
+	}
+
+	private static boolean isInCoordRange(double x, double y) {
+		return Math.abs(x) < InternalClipper.MAX_COORD && Math.abs(y) < InternalClipper.MAX_COORD;
+	}
+
+	/**
+	 * Returns the number of vertices an ellipse should have, or 0 when it can't be
+	 * built.
+	 */
+	private static int getEllipseSteps(double radiusX, double radiusY, int steps) {
+		// as with a radius of zero, a radius that isn't finite gives no ellipse
+		if (!(radiusX > 0 && Double.isFinite(radiusX) && Double.isFinite(radiusY))) {
+			return 0;
+		}
+		if (steps > 2) {
+			return steps;
+		}
+		// a half unit of accuracy needs this many steps, and a circle needing more than
+		// an int holds can't be built
+		double needed = Math.PI * Math.sqrt((radiusX + radiusY) / 2);
+		if (!(needed < Integer.MAX_VALUE + 1.0)) {
+			return 0;
+		}
+		// one step keeps a tiny radius's single point without dividing by zero
+		return Math.max(1, (int) needed);
 	}
 
 	/**
@@ -1949,17 +1991,16 @@ public final class Clipper {
 	 * @param radiusY the vertical radius.
 	 * @param steps the number of vertices to generate, or {@code 0} to choose
 	 *        automatically.
-	 * @return the approximated ellipse path.
+	 * @return the approximated ellipse path, or an empty path when a radius isn't
+	 *         positive and finite, or when it needs too many vertices.
 	 */
 	public static PathD ellipse(PointD center, double radiusX, double radiusY, int steps) {
-		if (radiusX <= 0) {
-			return new PathD();
-		}
 		if (radiusY <= 0) {
 			radiusY = radiusX;
 		}
-		if (steps <= 2) {
-			steps = (int) Math.ceil(Math.PI * Math.sqrt((radiusX + radiusY) / 2));
+		steps = getEllipseSteps(radiusX, radiusY, steps);
+		if (steps == 0) {
+			return new PathD();
 		}
 
 		double si = Math.sin(2 * Math.PI / steps);

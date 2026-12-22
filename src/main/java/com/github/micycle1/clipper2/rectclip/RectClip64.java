@@ -622,12 +622,7 @@ public class RectClip64 {
 			} else if (prev != Location.inside) {
 				// passing all the way through
 				Point64 ip2RefObject = new Point64();
-				IntersectionResult loc2Res = getIntersection(rectPath_, prevPt, path.get(i), prev, ip2RefObject);
-				if (!loc2Res.intersects) {
-					i++;
-					continue;
-				}
-				Location newLoc = loc2Res.location;
+				Location newLoc = getIntersection(rectPath_, prevPt, path.get(i), prev, ip2RefObject).location;
 
 				if (prevCrossLoc != Location.inside && prevCrossLoc != newLoc) {
 					addCorner(prevCrossLoc, newLoc);
@@ -640,10 +635,10 @@ public class RectClip64 {
 				add(ip2RefObject);
 
 				if (ip.equals(ip2RefObject)) {
-					Location onRectLoc = getLocation(rect_, path.get(i)).location;
-					crossingLoc = addCorner(crossingLoc, headingClockwise(crossingLoc, onRectLoc));
-
-					i++;
+					// it's very likely that path[i] is on rect
+					loc = getLocation(rect_, path.get(i)).location;
+					addCorner(crossingLoc, loc);
+					crossingLoc = loc;
 					continue;
 				}
 			} else {
@@ -680,8 +675,8 @@ public class RectClip64 {
 					if (prev == loc2) {
 						continue;
 					}
-					boolean c = headingClockwise(prev, loc2);
-					prev = addCorner(prev, c);
+					addCorner(prev, headingClockwise(prev, loc2));
+					prev = loc2;
 				}
 				loc = prev;
 			}
@@ -705,7 +700,12 @@ public class RectClip64 {
 				continue;
 			}
 			if (rect_.contains(pathBounds_)) {
-				res.add(path);
+				// copied, so that editing the solution can't change the input
+				Path64 copy = new Path64(path.size());
+				for (Point64 pt : path) {
+					copy.add(new Point64(pt));
+				}
+				res.add(copy);
 				continue;
 			}
 			executeInternal(path);
@@ -756,7 +756,7 @@ public class RectClip64 {
 				results_.set(i, null);
 				continue;
 			}
-			results_.set(i, o2);
+			results_.set(i, op);
 			int e1 = getEdgesForPt(op.prev.pt, rect_);
 			o2 = op;
 			do {
@@ -919,10 +919,10 @@ public class RectClip64 {
 		if (start == null) {
 			return new Path64();
 		}
-		res.add(op.pt);
+		res.add(new Point64(op.pt));
 		OutPt2 p2 = op.next;
 		while (p2 != op) {
-			res.add(p2.pt);
+			res.add(new Point64(p2.pt));
 			p2 = p2.next;
 		}
 		return res;

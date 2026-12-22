@@ -40,10 +40,28 @@ abstract class ClipperBase {
 	private long currentBotY;
 	private boolean isSortedMinimaList;
 	private boolean hasOpenPaths;
-	boolean usingPolytree;
+	private boolean usingPolytree;
 	boolean succeeded;
 	private boolean preserveCollinear;
 	private boolean reverseSolution;
+	/**
+	 * Every active edge's curX is already TopX(topY). Set by DoIntersections and
+	 * only valid for the DoTopOfScanbeam call that immediately follows it.
+	 */
+	private boolean curXAtTop;
+	/**
+	 * Edges ending at the top of the scanbeam, chained in AEL order through
+	 * nextAtTop. Used only by the sorted-beam DoTopOfScanbeam that follows.
+	 */
+	private Active topEdges;
+	private Active[] selOrder = new Active[0]; // indexed by AEL position
+	private final List<SelWindow> selWindows = new ArrayList<>();
+	private final List<SweepBand> sweepBands = new ArrayList<>();
+	/**
+	 * Ring vertex count at or below which building a {@link StripeIndex} does not
+	 * pay off, so brute force is used instead. 64 is an empirical break-even.
+	 */
+	private int pipIndexThreshold = 64;
 
 	/**
 	 * Path data structure for clipping solutions.
@@ -68,6 +86,59 @@ abstract class ClipperBase {
 		public List<Integer> splits = null;
 		@Nullable
 		OutRec recursiveSplit;
+		// a loop split off as a twist lies inside its owner, and is pending until judged
+		boolean isTwist;
+		boolean isPending;
+		// the sweep's type for a ring it closed, until a split or redirect makes it
+		// stale
+		boolean isSweepRing;
+		boolean isSweepOuter;
+		// placed where the sweep nests it, so rings the sweep put beside it can share
+		// its parent
+		boolean nestsAsSweep;
+		// joined into its owner before closing, so the sweep nests rings beside it as
+		// beside its owner
+		boolean isJoined;
+		// emptied other than by a join, so its owner doesn't stand in for it
+		boolean isDisposed;
+		// lazily built during PolyTree nesting; only valid once pts is stable
+		@Nullable
+		StripeIndex pipIndex;
+	}
+
+	/**
+	 * AEL positions [lo, hi), starting at edge 'first', whose curX order is broken.
+	 * Edges outside every window are already in place.
+	 */
+	private static final class SelWindow {
+
+		final int lo;
+		final int hi;
+		final long maxX;
+		final Active first;
+
+		SelWindow(int lo, int hi, long maxX, Active first) {
+			this.lo = lo;
+			this.hi = hi;
+			this.maxX = maxX;
+			this.first = first;
+		}
+	}
+
+	/**
+	 * A y range of input that the sweep crosses without the active edge list
+	 * emptying.
+	 */
+	private static final class SweepBand {
+
+		long top;
+		long bottom;
+		boolean isSmall = true;
+
+		SweepBand(long y) {
+			top = y;
+			bottom = y;
+		}
 	}
 
 	private static class HorzSegment {
@@ -113,15 +184,10 @@ abstract class ClipperBase {
 		Active prevInAEL;
 		@Nullable
 		Active nextInAEL;
-		// SEL: 'sorted edge list' (Vatti's ST - sorted table)
-		// linked list used when sorting edges into their new positions at the
-		// top of scanbeams, but also (re)used to process horizontals.
 		@Nullable
-		Active prevInSEL;
+		Active nextAtTop; // see topEdges
 		@Nullable
-		Active nextInSEL;
-		@Nullable
-		Active jump;
+		Active nextInSEL; // next horizontal waiting to be processed (see PushHorz)
 		@Nullable
 		Vertex vertexTop;
 		LocalMinima localMin = new LocalMinima(); // the bottom of an edge 'bound' (also Vatti)
@@ -158,16 +224,20 @@ abstract class ClipperBase {
 
 			for (Path64 path : paths) {
 				Vertex v0 = null, prevV = null, currV;
+				int cnt = 0;
 				for (Point64 pt : path) {
 					if (v0 == null) {
-						v0 = new Vertex(pt, VertexFlags.None, null);
+						// points are mutable, so copy them (later edits to the input mustn't matter)
+						v0 = new Vertex(new Point64(pt), VertexFlags.None, null);
 						vertexList.add(v0);
 						prevV = v0;
+						cnt++;
 					} else if (prevV.pt.opNotEquals(pt)) { // ie skips duplicates
-						currV = new Vertex(pt, VertexFlags.None, prevV);
+						currV = new Vertex(new Point64(pt), VertexFlags.None, prevV);
 						vertexList.add(currV);
 						prevV.next = currV;
 						prevV = currV;
+						cnt++;
 					}
 				}
 				if (prevV == null || prevV.prev == null) {
@@ -178,7 +248,7 @@ abstract class ClipperBase {
 				}
 				prevV.next = v0;
 				v0.prev = prevV;
-				if (!isOpen && prevV == prevV.next) {
+				if (!isOpen && cnt == 2) {
 					continue;
 				}
 
@@ -412,6 +482,15 @@ abstract class ClipperBase {
 		reverseSolution = value;
 	}
 
+	/**
+	 * Sets the ring size above which PolyTree nesting uses a {@link StripeIndex}.
+	 * For testing: a high value forces brute-force nesting, a low one forces stripe
+	 * indexing.
+	 */
+	final void setPipIndexThreshold(int value) {
+		pipIndexThreshold = value;
+	}
+
 	private static boolean IsOdd(int val) {
 		return ((val & 1) != 0);
 	}
@@ -600,18 +679,16 @@ abstract class ClipperBase {
 
 	private static void SetOwner(OutRec outrec, OutRec newOwner) {
 		// precondition1: newOwner is never null
-		while (newOwner.owner != null && newOwner.owner.pts == null) {
-			newOwner.owner = newOwner.owner.owner;
+		OutRec owner = GetRealOutRec(newOwner.owner);
+		if (owner != newOwner.owner) {
+			newOwner.owner = owner;
+			newOwner.isSweepRing = false;
 		}
 
 		// make sure that outrec isn't an owner of newOwner
-		@Nullable
-		OutRec tmp = newOwner;
-		while (tmp != null && tmp != outrec) {
-			tmp = tmp.owner;
-		}
-		if (tmp != null) {
+		if (!IsValidOwner(outrec, newOwner)) {
 			newOwner.owner = outrec.owner;
+			newOwner.isSweepRing = false;
 		}
 		outrec.owner = newOwner;
 	}
@@ -621,14 +698,14 @@ abstract class ClipperBase {
 		double area = 0.0;
 		OutPt op2 = op;
 		do {
-			area += (op2.prev.pt.y + op2.pt.y) * (op2.prev.pt.x - op2.pt.x);
+			area += (double) (op2.prev.pt.y + op2.pt.y) * (op2.prev.pt.x - op2.pt.x);
 			op2 = op2.next;
 		} while (op2 != op);
 		return area * 0.5;
 	}
 
 	private static double AreaTriangle(Point64 pt1, Point64 pt2, Point64 pt3) {
-		return (pt3.y + pt1.y) * (pt3.x - pt1.x) + (pt1.y + pt2.y) * (pt1.x - pt2.x) + (pt2.y + pt3.y) * (pt2.x - pt3.x);
+		return (double) (pt3.y + pt1.y) * (pt3.x - pt1.x) + (double) (pt1.y + pt2.y) * (pt1.x - pt2.x) + (double) (pt2.y + pt3.y) * (pt2.x - pt3.x);
 	}
 
 	private static OutRec GetRealOutRec(OutRec outRec) {
@@ -678,9 +755,12 @@ abstract class ClipperBase {
 	 * paths unchanged.
 	 */
 	protected final void ClearSolutionOnly() {
-		while (actives != null) {
-			DeleteFromAEL(actives);
-		}
+		actives = null;
+		sel = null;
+		topEdges = null;
+		selOrder = new Active[0];
+		selWindows.clear();
+		sweepBands.clear();
 		scanlineSet.clear();
 		DisposeIntersectNodes();
 		outrecList.clear();
@@ -705,13 +785,14 @@ abstract class ClipperBase {
 	 */
 	protected final void Reset() {
 		if (!isSortedMinimaList) {
-			minimaList.sort((locMin1, locMin2) -> Long.compare(locMin2.vertex.pt.y, locMin1.vertex.pt.y));
+			minimaList.sort((locMin1, locMin2) -> {
+				final Point64 pt1 = locMin1.vertex.pt, pt2 = locMin2.vertex.pt;
+				return pt1.y != pt2.y ? Long.compare(pt2.y, pt1.y) : Long.compare(pt1.x, pt2.x);
+			});
 			isSortedMinimaList = true;
 		}
-
-		for (int i = minimaList.size() - 1; i >= 0; i--) {
-			scanlineSet.add(minimaList.get(i).vertex.pt.y);
-		}
+		// the local minima aren't added to scanlineSet since they're already sorted,
+		// instead PopScanline() merges them with scanlineSet
 
 		currentBotY = 0;
 		currentLocMin = 0;
@@ -729,14 +810,23 @@ abstract class ClipperBase {
 		scanlineSet.add(y);
 	}
 
+	private boolean HasScanline() {
+		return currentLocMin < minimaList.size() || !scanlineSet.isEmpty();
+	}
+
 	/**
-	 * @deprecated Has been inlined in Java version since function is much simpler
+	 * Returns the next scanline, which is the larger of the next local minima's y
+	 * and the largest in scanlineSet. A y that comes from a local minima isn't
+	 * consumed here. It stays pending until PopLocalMinima, so
+	 * InsertLocalMinimaIntoAEL must run before the next pop.
 	 */
-	@SuppressWarnings("unused")
-	@Deprecated
 	private long PopScanline() {
-		if (scanlineSet.isEmpty()) {
-			return Long.MAX_VALUE;
+		if (currentLocMin == minimaList.size()) {
+			return scanlineSet.pollLast();
+		}
+		final long locMinY = minimaList.get(currentLocMin).vertex.pt.y;
+		if (scanlineSet.isEmpty() || scanlineSet.last() < locMinY) {
+			return locMinY;
 		}
 		return scanlineSet.pollLast();
 	}
@@ -1097,7 +1187,12 @@ abstract class ClipperBase {
 		return (InternalClipper.crossProductSign(PrevPrevVertex(resident).pt, newcomer.bot, PrevPrevVertex(newcomer).pt) > 0) == newcomerIsLeft;
 	}
 
-	private void InsertLeftEdge(Active ae) {
+	/**
+	 * finger is the left bound inserted just before ae at the same y. The scan
+	 * resumes there when it and its predecessor lie strictly left of ae, since only
+	 * a skipped join partner can precede the finger with a larger curX.
+	 */
+	private void InsertLeftEdge(Active ae, @Nullable Active finger) {
 		Active ae2;
 
 		if (actives == null) {
@@ -1111,6 +1206,9 @@ abstract class ClipperBase {
 			actives = ae;
 		} else {
 			ae2 = actives;
+			if (finger != null && finger.curX < ae.curX && (finger.prevInAEL == null || finger.prevInAEL.curX < ae.curX)) {
+				ae2 = finger;
+			}
 			while (ae2.nextInAEL != null && IsValidAelOrder(ae2.nextInAEL, ae)) {
 				ae2 = ae2.nextInAEL;
 			}
@@ -1139,6 +1237,7 @@ abstract class ClipperBase {
 	private void InsertLocalMinimaIntoAEL(long botY) {
 		LocalMinima localMinima;
 		Active leftBound, rightBound = null;
+		Active finger = null;
 		// Add any local minima (if any) at BotY ...
 		// NB horizontal local minima edges should contain locMin.vertex.prev
 		while (HasLocMinAtY(botY)) {
@@ -1200,7 +1299,8 @@ abstract class ClipperBase {
 
 			boolean contributing;
 			leftBound.isLeftBound = true;
-			InsertLeftEdge(leftBound);
+			InsertLeftEdge(leftBound, finger);
+			finger = leftBound;
 
 			if (IsOpen(leftBound)) {
 				SetWindCountForOpenPathEdge(leftBound);
@@ -1286,7 +1386,6 @@ abstract class ClipperBase {
 				if (usingPolytree) {
 					SetOwner(outrec, prevHotEdge.outrec);
 				}
-				outrec.owner = prevHotEdge.outrec;
 				if (OutrecIsAscending(prevHotEdge) == isNew) {
 					SetSides(outrec, ae2, ae1);
 				} else {
@@ -1333,15 +1432,21 @@ abstract class ClipperBase {
 
 			if (usingPolytree) {
 				Active e = GetPrevHotEdge(ae1);
+				outrec.isSweepRing = true;
+				outrec.isSweepOuter = IsFront(ae1);
 				if (e == null) {
 					outrec.owner = null;
 				} else {
 					SetOwner(outrec, e.outrec);
 					// nb: outRec.owner here is likely NOT the real
-					// owner but this will be fixed in DeepCheckOwner()
+					// owner but this will be checked in RecursiveCheckOwners()
 				}
 			}
 			UncoupleOutRec(ae1);
+			result = outrec.pts;
+			if (outrec.owner != null && outrec.owner.frontEdge == null) {
+				outrec.owner = GetRealOutRec(outrec.owner);
+			}
 		}
 		// and to preserve the winding orientation of outrec ...
 		else if (IsOpen(ae1)) {
@@ -1393,11 +1498,13 @@ abstract class ClipperBase {
 		ae2.outrec.frontEdge = null;
 		ae2.outrec.backEdge = null;
 		ae2.outrec.pts = null;
-		SetOwner(ae2.outrec, ae1.outrec);
 
 		if (IsOpenEnd(ae1)) {
 			ae2.outrec.pts = ae1.outrec.pts;
 			ae1.outrec.pts = null;
+		} else {
+			SetOwner(ae2.outrec, ae1.outrec);
+			ae2.outrec.isJoined = !ae2.outrec.isOpen;
 		}
 
 		// and ae1 and ae2 are maxima and are about to be dropped from the Actives list.
@@ -1473,6 +1580,24 @@ abstract class ClipperBase {
 			return;
 		}
 		scanlineSet.add(ae.top.y);
+
+		// rounded TopX values can hide a wrong order between edges leaving a shared
+		// vertex, so restore their order here rather than crossing them further on
+		Active prev = ae.prevInAEL;
+		while (prev != null && prev.bot.opEquals(ae.bot) && !IsHorizontal(prev)
+				&& InternalClipper.crossProductSign(prev.top, ae.bot, ae.top) > 0) {
+			IntersectEdges(prev, ae, ae.bot);
+			SwapPositionsInAEL(prev, ae);
+			prev = ae.prevInAEL;
+		}
+
+		Active next = ae.nextInAEL;
+		while (next != null && next.bot.opEquals(ae.bot) && !IsHorizontal(next)
+				&& InternalClipper.crossProductSign(next.top, ae.bot, ae.top) < 0) {
+			IntersectEdges(ae, next, ae.bot);
+			SwapPositionsInAEL(ae, next);
+			next = ae.nextInAEL;
+		}
 
 		CheckJoinLeft(ae, ae.bot);
 		CheckJoinRight(ae, ae.bot, true); // (#500)
@@ -1730,7 +1855,7 @@ abstract class ClipperBase {
 	private void DeleteFromAEL(Active ae) {
 		Active prev = ae.prevInAEL;
 		Active next = ae.nextInAEL;
-		if (prev == null && next == null && (!actives.equals(ae))) {
+		if (prev == null && next == null && ae != actives) {
 			return; // already deleted
 		}
 		if (prev != null) {
@@ -1741,22 +1866,84 @@ abstract class ClipperBase {
 		if (next != null) {
 			next.prevInAEL = prev;
 		}
-		// delete &ae;
+		// cleared so that a repeat call still sees the edge as deleted
+		ae.prevInAEL = null;
+		ae.nextInAEL = null;
 	}
 
-	private void AdjustCurrXAndCopyToSEL(long topY) {
-		Active ae = actives;
-		sel = ae;
-		while (ae != null) {
-			ae.prevInSEL = ae.prevInAEL;
-			ae.nextInSEL = ae.nextInAEL;
-			ae.jump = ae.nextInSEL;
-			// it's safe to ignore joined edges here because
-			// if necessary they get split in IntersectEdges()
-			ae.curX = TopX(ae, topY);
-			// NB don't update ae.curr.y yet (see AddNewIntersectNode)
-			ae = ae.nextInAEL;
+	/**
+	 * ae, at AEL position i, is left of maxX, the largest curX before it. Grows or
+	 * starts the window that ends at ae so that it holds every earlier edge further
+	 * right, merging the windows it reaches.
+	 */
+	private void AddToSelWindow(Active ae, int i, long maxX) {
+		final long x = ae.curX;
+		int lo = i;
+		Active first = ae;
+
+		for (;;) {
+			SelWindow last = selWindows.isEmpty() ? null : selWindows.get(selWindows.size() - 1);
+			final int base = last == null ? 0 : last.hi;
+
+			while (lo > base && first.prevInAEL.curX > x) {
+				first = first.prevInAEL;
+				--lo;
+			}
+			if (lo > base || last == null || last.maxX <= x) {
+				break;
+			}
+
+			lo = last.lo;
+			first = last.first;
+			selWindows.remove(selWindows.size() - 1);
 		}
+
+		selWindows.add(new SelWindow(lo, i + 1, maxX, first));
+	}
+
+	/**
+	 * Returns true when the edges are still sorted by curX (i.e. no intersections).
+	 */
+	private boolean AdjustCurrXAndFindSelWindows(long topY) {
+		selWindows.clear();
+		topEdges = null;
+		Active topTail = null;
+		long maxX = Long.MIN_VALUE;
+		int i = 0;
+
+		for (Active ae = actives; ae != null; ae = ae.nextInAEL, i++) {
+			// it is safe to ignore 'joined' edges here because
+			// if necessary they will be split in IntersectEdges()
+			ae.curX = TopX(ae, topY);
+			if (ae.top.y == topY) {
+				if (topTail == null) {
+					topEdges = ae;
+				} else {
+					topTail.nextAtTop = ae;
+				}
+				ae.nextAtTop = null;
+				topTail = ae;
+			}
+
+			if (ae.curX < maxX) {
+				AddToSelWindow(ae, i, maxX);
+			} else {
+				maxX = ae.curX;
+			}
+		}
+
+		return selWindows.isEmpty();
+	}
+
+	/**
+	 * Executes the core clipping algorithm for a solution that doesn't need nesting.
+	 *
+	 * @param ct the clipping operation to perform
+	 * @param fillRule the fill rule used during clipping
+	 * @see #ExecuteInternal(ClipType, FillRule, boolean)
+	 */
+	protected final void ExecuteInternal(ClipType ct, FillRule fillRule) {
+		ExecuteInternal(ct, fillRule, false);
 	}
 
 	/**
@@ -1766,18 +1953,18 @@ abstract class ClipperBase {
 	 * 
 	 * @param ct the clipping operation to perform
 	 * @param fillRule the fill rule used during clipping
+	 * @param usePolytree whether the solution's nesting will be needed
+	 * @return {@code true} when clipping succeeded
 	 */
-	protected final void ExecuteInternal(ClipType ct, FillRule fillRule) {
-		if (ct == ClipType.NoClip) {
-			return;
-		}
+	protected final boolean ExecuteInternal(ClipType ct, FillRule fillRule, boolean usePolytree) {
 		fillrule = fillRule;
 		cliptype = ct;
+		usingPolytree = usePolytree;
 		Reset();
-		if (scanlineSet.isEmpty()) {
-			return;
+		if (ct == ClipType.NoClip || !HasScanline()) {
+			return true;
 		}
-		long y = scanlineSet.pollLast();
+		long y = PopScanline();
 		while (succeeded) {
 			InsertLocalMinimaIntoAEL(y);
 			Active ae;
@@ -1789,10 +1976,10 @@ abstract class ClipperBase {
 				horzSegList.clear();
 			}
 			currentBotY = y; // bottom of scanbeam
-			if (scanlineSet.isEmpty()) {
-				break; // y new top of scanbeam
+			if (!HasScanline()) {
+				break;
 			}
-			y = scanlineSet.pollLast();
+			y = PopScanline(); // y new top of scanbeam
 			DoIntersections(y);
 			DoTopOfScanbeam(y);
 			while ((ae = PopHorz()) != null) {
@@ -1803,9 +1990,11 @@ abstract class ClipperBase {
 		if (succeeded) {
 			ProcessHorzJoins();
 		}
+		return succeeded;
 	}
 
 	private void DoIntersections(long topY) {
+		curXAtTop = false;
 		if (BuildIntersectList(topY)) {
 			ProcessIntersectList();
 			DisposeIntersectNodes();
@@ -1825,16 +2014,14 @@ abstract class ClipperBase {
 		if (ip.y > currentBotY || ip.y < topY) {
 			double absDx1 = Math.abs(ae1.dx);
 			double absDx2 = Math.abs(ae2.dx);
-			if (absDx1 > 100 && absDx2 > 100) {
-				if (absDx1 > absDx2) {
-					ip = InternalClipper.getClosestPtOnSegment(ip, ae1.bot, ae1.top);
-				} else {
-					ip = InternalClipper.getClosestPtOnSegment(ip, ae2.bot, ae2.top);
-				}
-			} else if (absDx1 > 100) {
-				ip = InternalClipper.getClosestPtOnSegment(ip, ae1.bot, ae1.top);
-			} else if (absDx2 > 100) {
-				ip = InternalClipper.getClosestPtOnSegment(ip, ae2.bot, ae2.top);
+			if (absDx1 > 100 || absDx2 > 100) {
+				// move onto the flatter edge, using only its part inside the scanbeam since
+				// near parallel edges can meet far beyond it
+				final Active ae = (absDx1 > absDx2) ? ae1 : ae2;
+				ip = InternalClipper.getClosestPtOnSegment(ip, new Point64(TopX(ae, currentBotY), currentBotY), new Point64(TopX(ae, topY), topY));
+				// the projection is rounded in double, which can overshoot with huge
+				// coordinates
+				ip.y = Math.max(topY, Math.min(currentBotY, ip.y));
 			} else {
 				if (ip.y < topY) {
 					ip.y = topY;
@@ -1852,22 +2039,28 @@ abstract class ClipperBase {
 		intersectList.add(node);
 	}
 
-	private Active ExtractFromSEL(Active ae) {
-		Active res = ae.nextInSEL;
-		if (res != null) {
-			res.prevInSEL = ae.prevInSEL;
+	/**
+	 * Merges the sorted ranges [lo, mid) and [mid, hi) of selOrder in place. An edge
+	 * taken from the right range intersects every edge it passes, nearest first.
+	 */
+	private void MergeSelRange(int lo, int mid, int hi, long topY) {
+		final Active[] order = selOrder;
+		if (order[mid - 1].curX <= order[mid].curX) {
+			return;
 		}
-		ae.prevInSEL.nextInSEL = res;
-		return res;
-	}
 
-	private static void Insert1Before2InSEL(Active ae1, Active ae2) {
-		ae1.prevInSEL = ae2.prevInSEL;
-		if (ae1.prevInSEL != null) {
-			ae1.prevInSEL.nextInSEL = ae1;
+		while (lo < mid && mid < hi) {
+			final Active right = order[mid];
+			if (right.curX < order[lo].curX) {
+				for (int i = mid; i > lo; --i) {
+					AddNewIntersectNode(order[i - 1], right, topY);
+					order[i] = order[i - 1];
+				}
+				order[lo] = right;
+				++mid;
+			}
+			++lo;
 		}
-		ae1.nextInSEL = ae2;
-		ae2.prevInSEL = ae1;
 	}
 
 	private boolean BuildIntersectList(long topY) {
@@ -1877,56 +2070,48 @@ abstract class ClipperBase {
 
 		// Calculate edge positions at the top of the current scanbeam, and from this
 		// we will determine the intersections required to reach these new positions.
-		AdjustCurrXAndCopyToSEL(topY);
+		// If the edges are still in order there are no intersections, so the sort can be
+		// skipped.
+		if (AdjustCurrXAndFindSelWindows(topY)) {
+			curXAtTop = true;
+			return false;
+		}
 
-		// Find all edge intersections in the current scanbeam using a stable merge
-		// sort that ensures only adjacent edges are intersecting. Intersect info is
-		// stored in FIntersectList ready to be processed in ProcessIntersectList.
-		// Re merge sorts see https://stackoverflow.com/a/46319131/359538
-
-		Active left = sel, right, lEnd, rEnd, currBase, prevBase, tmp;
-
-		while (left.jump != null) {
-			prevBase = null;
-			while (left != null && left.jump != null) {
-				currBase = left;
-				right = left.jump;
-				lEnd = right;
-				rEnd = right.jump;
-				left.jump = rEnd;
-				while (left != lEnd && right != rEnd) {
-					if (right.curX < left.curX) {
-						tmp = right.prevInSEL;
-						for (;;) {
-							AddNewIntersectNode(tmp, right, topY);
-							if (left.equals(tmp)) {
-								break;
-							}
-							tmp = tmp.prevInSEL;
-						}
-
-						tmp = right;
-						right = ExtractFromSEL(tmp);
-						lEnd = right;
-						Insert1Before2InSEL(tmp, left);
-						if (left.equals(currBase)) {
-							currBase = tmp;
-							currBase.jump = rEnd;
-							if (prevBase == null) {
-								sel = currBase;
-							} else {
-								prevBase.jump = currBase;
-							}
-						}
-					} else {
-						left = left.nextInSEL;
-					}
-				}
-
-				prevBase = currBase;
-				left = rEnd;
+		// A stable bottom-up merge sort by curX finds the intersections, and only edges
+		// inside a window ever move. Merge blocks stay aligned to the AEL head and
+		// windows are visited left to right, which keeps the full sort's node order for
+		// intersections at the same point. selOrder is indexed by AEL position, though
+		// only the window slots are used.
+		final int maxHi = selWindows.get(selWindows.size() - 1).hi;
+		if (selOrder.length < maxHi) {
+			selOrder = new Active[Math.max(maxHi, selOrder.length * 2)];
+		}
+		for (SelWindow w : selWindows) {
+			Active ae = w.first;
+			for (int k = w.lo; k < w.hi; ++k, ae = ae.nextInAEL) {
+				selOrder[k] = ae;
 			}
-			left = sel;
+		}
+
+		for (int half = 1; !selWindows.isEmpty(); half <<= 1) {
+			final int block = half << 1;
+			int kept = 0;
+
+			for (int k = 0; k < selWindows.size(); ++k) {
+				final SelWindow w = selWindows.get(k);
+				int mid = w.lo / block * block + half;
+				if (mid <= w.lo) {
+					mid += block;
+				}
+				for (; mid < w.hi; mid += block) {
+					MergeSelRange(Math.max(w.lo, mid - half), mid, Math.min(w.hi, mid + half), topY);
+				}
+				if (w.lo / block != (w.hi - 1) / block) {
+					selWindows.set(kept++, w);
+				}
+			}
+
+			selWindows.subList(kept, selWindows.size()).clear();
 		}
 
 		return !intersectList.isEmpty();
@@ -1938,7 +2123,8 @@ abstract class ClipperBase {
 		// that edge intersections are processed from the bottom up, but it's also
 		// crucial that intersections only occur between adjacent edges.
 
-		// First we do a quicksort so intersections proceed in a bottom up order ...
+		// First we sort so intersections proceed in a bottom up order. The sort must be
+		// stable because the order of intersections at the same point changes the output
 		intersectList.sort((a, b) -> {
 			if (a.pt.y == b.pt.y) {
 				if (a.pt.x == b.pt.x) {
@@ -2089,8 +2275,6 @@ abstract class ClipperBase {
 			OutPt op = AddOutPt(horz, new Point64(horz.curX, Y));
 			AddToHorzSegList(op);
 		}
-		@Nullable
-		OutRec currOutrec = horz.outrec;
 
 		for (;;) {
 			// loops through consec. horizontal edges (if open)
@@ -2163,7 +2347,9 @@ abstract class ClipperBase {
 					ae = horz.prevInAEL;
 				}
 
-				if (IsHotEdge(horz) && (horz.outrec != currOutrec)) {
+				if (IsHotEdge(horz)) {
+					// nb: The outrec containing the op returned by IntersectEdges
+					// above may no longer be associated with horzEdge.
 					AddToHorzSegList(GetLastOp(horz));
 				}
 
@@ -2211,8 +2397,35 @@ abstract class ClipperBase {
 		UpdateEdgeIntoAEL(horz); // this is the end of an intermediate horiz.
 	}
 
+	private void DoIntermediateVertex(Active ae) {
+		if (IsHotEdge(ae)) {
+			AddOutPt(ae, ae.top);
+		}
+		UpdateEdgeIntoAEL(ae);
+		if (IsHorizontal(ae)) {
+			PushHorz(ae); // horizontals are processed later
+		}
+	}
+
 	private void DoTopOfScanbeam(long y) {
-		sel = null; // sel is reused to flag horizontals (see PushHorz below)
+		if (curXAtTop) {
+			// On a sorted beam every curX is already at y and only the edges ending at y
+			// change. Nothing below reorders the edges still to be visited, so visiting
+			// them in their AEL order matches the walk further down.
+			for (Active e = topEdges; e != null; e = e.nextAtTop) {
+				// a maxima partner deleted by an earlier DoMaxima
+				if (e.prevInAEL == null && e.nextInAEL == null && e != actives) {
+					continue;
+				}
+				if (IsMaxima(e)) {
+					DoMaxima(e);
+				} else {
+					DoIntermediateVertex(e);
+				}
+			}
+			return;
+		}
+
 		Active ae = actives;
 		while (ae != null) {
 			// NB 'ae' will never be horizontal here
@@ -2223,14 +2436,7 @@ abstract class ClipperBase {
 					continue;
 				}
 
-				// INTERMEDIATE VERTEX ...
-				if (IsHotEdge(ae)) {
-					AddOutPt(ae, ae.top);
-				}
-				UpdateEdgeIntoAEL(ae);
-				if (IsHorizontal(ae)) {
-					PushHorz(ae); // horizontals are processed later
-				}
+				DoIntermediateVertex(ae);
 			} else { // i.e. not the top of the edge
 				ae.curX = TopX(ae, y);
 			}
@@ -2346,6 +2552,12 @@ abstract class ClipperBase {
 			return;
 		}
 
+		// when the region between the edges is filled, it ends at pt, and linking their
+		// ends without pt would cut it off
+		if (e.outrec != prev.outrec && IsFront(prev)) {
+			AddOutPt(e, pt);
+		}
+
 		// Join/Split logic
 		if (e.outrec.idx == prev.outrec.idx) {
 			AddLocalMaxPoly(prev, e, pt);
@@ -2376,7 +2588,7 @@ abstract class ClipperBase {
 
 		// Position and Collinearity checks
 		if (checkCurrX) {
-			if (Clipper.perpendicDistFromLineSqrd(pt, next.bot, next.top) > 0.25) {
+			if (Clipper.perpendicDistFromLineSqrd(pt, next.bot, next.top) > 0.35) {
 				return;
 			}
 		} else if (e.curX != next.curX) {
@@ -2384,6 +2596,12 @@ abstract class ClipperBase {
 		}
 		if (!InternalClipper.isCollinear(e.top, pt, next.top)) {
 			return;
+		}
+
+		// when the region between the edges is filled, it ends at pt, and linking their
+		// ends without pt would cut it off
+		if (e.outrec != next.outrec && IsFront(e)) {
+			AddOutPt(e, pt);
 		}
 
 		// Join/Split logic
@@ -2657,6 +2875,39 @@ abstract class ClipperBase {
 		return InternalClipper.path2ContainsPath1(GetCleanPath(op1), GetCleanPath(op2)); // #973
 	}
 
+	/**
+	 * Path1InsidePath2 variant using a StripeIndex cached on the owner. Small owners
+	 * and the ambiguity fallback defer to the brute-force overload, so results
+	 * match.
+	 */
+	private static boolean Path1InsidePath2(OutPt op1, OutRec owner, int indexThreshold) {
+		if (owner.path.size() <= indexThreshold) {
+			return Path1InsidePath2(op1, owner.pts);
+		}
+		if (owner.pipIndex == null) {
+			owner.pipIndex = StripeIndex.fromRing(owner.pts);
+		}
+		// empty means the index declined this ring (see StripeIndex.build)
+		if (owner.pipIndex.isEmpty()) {
+			return Path1InsidePath2(op1, owner.pts);
+		}
+
+		PointInPolygonResult pip = PointInPolygonResult.IsOn;
+		OutPt op = op1;
+		do {
+			PointInPolygonResult opPip = owner.pipIndex.pointInPolygon(op.pt);
+			if (opPip != PointInPolygonResult.IsOn) {
+				if (pip == opPip) {
+					return pip == PointInPolygonResult.IsInside;
+				}
+				pip = opPip;
+			}
+			op = op.next;
+		} while (op != op1);
+		// ambiguous, defer to the exact cleaned-path test
+		return InternalClipper.path2ContainsPath1(GetCleanPath(op1), GetCleanPath(owner.pts)); // #973
+	}
+
 	private void MoveSplits(OutRec fromOr, OutRec toOr) {
 		if (fromOr.splits == null) {
 			return;
@@ -2670,7 +2921,7 @@ abstract class ClipperBase {
 			}
 		}
 
-		fromOr.splits = null;
+		fromOr.splits.clear();
 	}
 
 	private void ProcessHorzJoins() {
@@ -2686,6 +2937,7 @@ abstract class ClipperBase {
 			op2b.next = op1b;
 
 			if (or1 == or2) { // 'join' is really a split
+				or1.isSweepRing = false;
 				or2 = NewOutRec();
 				or2.pts = op1b;
 				FixOutRecPts(or2);
@@ -2719,7 +2971,13 @@ abstract class ClipperBase {
 				} else {
 					or2.owner = or1;
 				}
-			} else {
+			} else { // joining, not splitting
+				if (!or2.isSweepRing || or1.isSweepOuter != or2.isSweepOuter) {
+					or1.isSweepRing = false;
+				}
+				// the sweep's side tests against or2 say nothing about or1, so a chain through
+				// or2 must stop
+				or2.isSweepRing = false;
 				or2.pts = null;
 				if (usingPolytree) {
 					SetOwner(or2, or1);
@@ -2740,16 +2998,18 @@ abstract class ClipperBase {
 	}
 
 	private static boolean IsValidClosedPath(@Nullable OutPt op) {
-		return (op != null && op.next != op && (op.next != op.prev || !IsVerySmallTriangle(op)));
+		return op != null && op.next != op && op.next != op.prev && !IsVerySmallTriangle(op);
 	}
 
-	private static @Nullable OutPt DisposeOutPt(OutPt op) {
-		@Nullable
-		OutPt result = (op.next == op ? null : op.next);
+	private static OutPt DisposeOutPt(OutPt op) {
 		op.prev.next = op.next;
 		op.next.prev = op.prev;
-		// op == null;
-		return result;
+		return op.next;
+	}
+
+	private static void DisposeOutPts(OutRec outrec) {
+		outrec.pts = null;
+		outrec.isDisposed = true;
 	}
 
 	private void CleanCollinear(OutRec outrec) {
@@ -2759,10 +3019,16 @@ abstract class ClipperBase {
 			return;
 		}
 
-		if (!IsValidClosedPath(outrec.pts)) {
-			outrec.pts = null;
+		// rings split off while cleaning are triangles, which cleaning leaves as they
+		// are, so by a twist's turn every ring but the pending twists has its final
+		// winding
+		final boolean judged = outrec.isPending;
+
+		if (outrec.pts.next == outrec.pts || outrec.pts.next == outrec.pts.prev || (outrec.isPending && !IsTwistARegion(outrec, null))) {
+			DisposeOutPts(outrec);
 			return;
 		}
+		outrec.isPending = false;
 
 		OutPt startOp = outrec.pts;
 		OutPt op2 = startOp;
@@ -2770,23 +3036,216 @@ abstract class ClipperBase {
 			// NB if preserveCollinear == true, then only remove 180 deg. spikes
 			if ((InternalClipper.isCollinear(op2.prev.pt, op2.pt, op2.next.pt)) && ((op2.pt.opEquals(op2.prev.pt)) || (op2.pt.opEquals(op2.next.pt))
 					|| !getPreserveCollinear() || (InternalClipper.dotProduct(op2.prev.pt, op2.pt, op2.next.pt) < 0))) {
-				if (op2.equals(outrec.pts)) {
+				if (op2 == outrec.pts) {
 					outrec.pts = op2.prev;
 				}
 				op2 = DisposeOutPt(op2);
-				if (!IsValidClosedPath(op2)) {
-					outrec.pts = null;
+				if (op2.next == op2 || op2.next == op2.prev) {
+					DisposeOutPts(outrec);
 					return;
 				}
 				startOp = op2;
 				continue;
 			}
 			op2 = op2.next;
-			if (op2.equals(startOp)) {
+			if (op2 == startOp) {
 				break;
 			}
 		}
 		FixSelfIntersects(outrec);
+
+		// a very small triangle, whether cleaning or splitting left it, stays only where
+		// the input shows it's a region. It waits at the end of the list for a twist
+		// around it to be judged, and then lies inside it if it stays.
+		if (judged || outrec.pts == null || !IsVerySmallTriangle(outrec.pts)) {
+			return;
+		}
+
+		final OutRec[] twist = new OutRec[1];
+		if (IsTwistARegion(outrec, twist)) {
+			return;
+		}
+		if (twist[0] == null) {
+			DisposeOutPts(outrec);
+			return;
+		}
+
+		OutRec later = NewOutRec();
+		later.owner = twist[0];
+		later.isPending = true;
+		later.pts = outrec.pts;
+		DisposeOutPts(outrec);
+		FixOutRecPts(later);
+	}
+
+	private static boolean IsFilledWinding(int wind, FillRule fillrule) {
+		switch (fillrule) {
+			case EvenOdd :
+				return IsOdd(wind);
+			case NonZero :
+				return wind != 0;
+			case Positive :
+				return wind > 0;
+			default :
+				return wind < 0;
+		}
+	}
+
+	/**
+	 * Rounding a neck narrower than a unit can twist it into an X, leaving a
+	 * triangular loop beyond it with the opposite sign. The loop is a real region
+	 * when, at a point q inside it and inside the rest of the ring, the input's
+	 * answer is the one the loop claims, and no point of the loop farther than
+	 * {@link TwistLoop#NEAR_DIST} from the input can differ from q.
+	 * <p>
+	 * The answer changes only across input edges and the ring's winding only across
+	 * its own edges, so each such edge entering the loop may leave beyond it, as
+	 * seen from q, only a piece within NEAR_DIST of one input edge. No other ring
+	 * may enter the loop. A path or ring wholly inside the loop and beyond NEAR_DIST
+	 * of its sides is left out, its winding at q too, since the loop claims only the
+	 * region around it. A PolyTree may already have nested such a ring under the
+	 * rest of the ring instead of under the loop, so there it still counts.
+	 *
+	 * @param twist    the loop (or lone small triangle) to judge
+	 * @param waitsFor when not null, its element receives a twist not yet judged
+	 *                 that surrounds this loop (and the result is false)
+	 */
+	private boolean IsTwistARegion(OutRec twist, @Nullable OutRec[] waitsFor) {
+		final OutRec outrec = twist.isTwist ? twist.owner : null;
+		final TwistLoop loop = new TwistLoop(twist.pts.pt, twist.pts.next.pt, twist.pts.next.next.pt);
+
+		if (!loop.isMeasurable()) {
+			return false;
+		}
+		// a small triangle is a region only when it has room for a point NEAR_DIST from
+		// each of its sides
+		if (IsVerySmallTriangle(twist.pts) && !loop.hasRoomInside()) {
+			return false;
+		}
+		if (!loop.init()) {
+			return false;
+		}
+
+		// input edges close to the loop, as consecutive pairs of points
+		final List<Point64> nearEdges = new ArrayList<>();
+		int subjWind = 0, clipWind = 0;
+
+		for (LocalMinima lm : minimaList) {
+			if (lm.isOpen) {
+				continue;
+			}
+			int wind = 0;
+			Vertex v = lm.vertex;
+
+			// each closed path's edges run from one local minimum to the next
+			do {
+				final Point64 u0 = v.pt;
+				final Point64 u1 = v.next.pt;
+
+				if (!loop.isDeep(u0) || !loop.isDeep(u1)) {
+					final int w = loop.edgeWinding(u0, u1);
+					if (w == TwistLoop.INVALID) {
+						return false;
+					}
+					wind += w;
+
+					if (loop.isBoundsNear(u0, u1)) {
+						final boolean local = loop.isLocal(u0) && loop.isLocal(u1);
+						if (loop.isEnteredBy(u0, u1) && (!local || !loop.isCutNear(u0, u1, u0, u1))) {
+							return false;
+						}
+						if (local) {
+							nearEdges.add(u0);
+							nearEdges.add(u1);
+						}
+					}
+				}
+				v = v.next;
+			} while ((v.flags & VertexFlags.LocalMin) == VertexFlags.None);
+
+			if (lm.polytype == PathType.Clip) {
+				clipWind += wind;
+			} else {
+				subjWind += wind;
+			}
+		}
+
+		int restWind = 0, otherWind = 0;
+		boolean isWaiting = false;
+
+		for (OutRec ring : outrecList) {
+			if (ring == twist || ring.isOpen || !IsValidClosedPath(ring.pts)) {
+				continue;
+			}
+			int ringWind = 0;
+			OutPt op = ring.pts;
+
+			do {
+				final Point64 u = op.pt;
+				final Point64 v = op.next.pt;
+
+				if (ring == outrec || usingPolytree || !loop.isDeep(u) || !loop.isDeep(v)) {
+					final int w = loop.edgeWinding(u, v);
+					if (w == TwistLoop.INVALID) {
+						return false;
+					}
+					ringWind += w;
+
+					if (loop.isEnteredBy(u, v)
+							&& (ring != outrec || !loop.isLocal(u) || !loop.isLocal(v) || !loop.isCutNearAny(u, v, nearEdges))) {
+						return false;
+					}
+				}
+				op = op.next;
+			} while (op != ring.pts);
+
+			if (ring == outrec) {
+				restWind = ringWind;
+			} else if (!ring.isPending) {
+				otherWind += ringWind;
+			} else if (ringWind != 0) {
+				// a twist not yet judged may still go, so a small triangle waits for it
+				if (waitsFor == null) {
+					return false;
+				}
+				waitsFor[0] = ring;
+				isWaiting = true;
+			}
+		}
+
+		if (isWaiting) {
+			return false;
+		}
+
+		// Inside an outer ring the loop claims a hole with nothing else there, and
+		// inside a hole ring an island. In a PolyTree the loop becomes a child of the
+		// ring, so the ring must be at the depth its winding claims.
+		final int loopWind = loop.getWinding();
+		if (outrec == null) {
+			// a lone small triangle claims an island where nothing else is filled, or a hole
+			// in one outer ring
+			if (loopWind == 0 || otherWind != (loopWind > 0 ? 0 : 1)) {
+				return false;
+			}
+			restWind = -loopWind;
+		} else if (loopWind == 0 || restWind != -loopWind || otherWind != (restWind > 0 ? 0 : 1)
+				|| (usingPolytree && (outrec.polypath == null || outrec.polypath.getIsHole() != (restWind < 0)))) {
+			return false;
+		}
+
+		final boolean subj = IsFilledWinding(subjWind, fillrule), clip = IsFilledWinding(clipWind, fillrule);
+		switch (cliptype) {
+			case Intersection :
+				return (subj && clip) == (restWind < 0);
+			case Union :
+				return (subj || clip) == (restWind < 0);
+			case Difference :
+				return (subj && !clip) == (restWind < 0);
+			case Xor :
+				return (subj != clip) == (restWind < 0);
+			default :
+				return false;
+		}
 	}
 
 	private void DoSplitOp(OutRec outrec, OutPt splitOp) {
@@ -2804,17 +3263,13 @@ abstract class ClipperBase {
 		double absArea1 = Math.abs(area1);
 
 		if (absArea1 < 2) {
-			outrec.pts = null;
+			DisposeOutPts(outrec);
 			return;
 		}
 
-		// nb: area1 is the path's area *before* splitting, whereas area2 is
-		// the area of the triangle containing splitOp & splitOp.next.
-		// So the only way for these areas to have the same sign is if
-		// the split triangle is larger than the path containing prevOp or
-		// if there's more than one self=intersection.
 		double area2 = AreaTriangle(ip, splitOp.pt, splitOp.next.pt);
 		double absArea2 = Math.abs(area2);
+		outrec.isSweepRing = false;
 
 		// de-link splitOp and splitOp.next from the path
 		// while inserting the intersection point
@@ -2829,12 +3284,24 @@ abstract class ClipperBase {
 			prevOp.next = newOp2;
 		}
 
-		if (absArea2 <= 1 || (!(absArea2 > absArea1) && ((area2 > 0) != (area1 > 0)))) {
+		if (absArea2 < 1) {
 			return;
 		}
 
+		// nb: area1 is the path's area *before* splitting, whereas area2 is
+		// the area of the triangle containing splitOp & splitOp.next.
+		// So the only way for these areas to have the same sign is if
+		// the split triangle is larger than the path containing prevOp or
+		// if there's more than one self-intersection.
+		// A smaller loop of the opposite sign is a twist. It becomes a candidate hole
+		// (or island) of the ring, which CleanCollinear discards unless the input shows
+		// it is a real region.
+		final boolean isTwist = absArea2 <= absArea1 && (area2 > 0) != (area1 > 0);
+
 		OutRec newOutRec = NewOutRec();
-		newOutRec.owner = outrec.owner;
+		newOutRec.owner = isTwist ? outrec : outrec.owner;
+		newOutRec.isTwist = isTwist;
+		newOutRec.isPending = isTwist;
 		splitOp.outrec = newOutRec;
 		splitOp.next.outrec = newOutRec;
 
@@ -2845,7 +3312,7 @@ abstract class ClipperBase {
 		splitOp.prev = newOp;
 		splitOp.next.next = newOp;
 
-		if (!usingPolytree) {
+		if (!usingPolytree || isTwist) {
 			return;
 		}
 
@@ -2860,7 +3327,6 @@ abstract class ClipperBase {
 			}
 			outrec.splits.add(newOutRec.idx);
 		}
-		// else { splitOp = null; splitOp.next = null; }
 	}
 
 	private void FixSelfIntersects(OutRec outrec) {
@@ -2917,12 +3383,13 @@ abstract class ClipperBase {
 			lastPt = op.pt;
 			op2 = op.next;
 		}
-		path.add(lastPt);
+		// points are mutable, so solutions get copies rather than the engine's own
+		path.add(new Point64(lastPt));
 
 		while (op2 != op) {
 			if (op2.pt.opNotEquals(lastPt)) {
 				lastPt = op2.pt;
-				path.add(lastPt);
+				path.add(new Point64(lastPt));
 			}
 			if (reverse) {
 				op2 = op2.prev;
@@ -2931,11 +3398,7 @@ abstract class ClipperBase {
 			}
 		}
 
-		if (path.size() == 3 && !isOpen && IsVerySmallTriangle(op2)) {
-			return false;
-		} else {
-			return true;
-		}
+		return true;
 	}
 
 	/**
@@ -2992,31 +3455,161 @@ abstract class ClipperBase {
 		return true;
 	}
 
-	private boolean CheckSplitOwner(OutRec outrec, List<Integer> splits) {
+	private boolean CheckSplitOwner(OutRec outrec, List<Integer> splits, @Nullable OutRec skipOwner) {
+		// nb: use indexing (not an iterator) in case 'splits' is modified inside this
+		// loop (#1029)
 		for (int i = 0; i < splits.size(); i++) {
 			OutRec split = outrecList.get(splits.get(i));
-			if (split.pts == null && split.splits != null && CheckSplitOwner(outrec, split.splits)) {
-				return true; // #942
+			if (split.pts == null && split.splits != null) {
+				if (split.recursiveSplit == outrec) {
+					continue;
+				}
+				split.recursiveSplit = outrec; // emptied OutRecs can reference each other
+				if (CheckSplitOwner(outrec, split.splits, skipOwner)) {
+					return true; // #942
+				}
 			}
+
+			final boolean disposed = split.isDisposed;
 			split = GetRealOutRec(split);
-			if (split == null || split == outrec || split.recursiveSplit == outrec) {
+			// a disposed split leads on to its source's owner, which is no piece of the
+			// source
+			if (split == null || split == outrec || (disposed && split == skipOwner) || split.recursiveSplit == outrec) {
 				continue;
 			}
-			split.recursiveSplit = outrec; // #599
-			if (split.splits != null && CheckSplitOwner(outrec, split.splits)) {
+			split.recursiveSplit = outrec; // prevent infinite loops (#599)
+
+			if (split.splits != null && CheckSplitOwner(outrec, split.splits, skipOwner)) {
 				return true;
 			}
-			if (!CheckBounds(split) || !split.bounds.contains(outrec.bounds) || !Path1InsidePath2(outrec.pts, split.pts)) {
+			if (!CheckBounds(split) || !split.bounds.contains(outrec.bounds) || !Path1InsidePath2(outrec.pts, split, pipIndexThreshold)) {
 				continue;
 			}
 			if (!IsValidOwner(outrec, split)) {
 				// split is owned by outrec (#957)
 				split.owner = outrec.owner;
+				split.isSweepRing = false;
 			}
 			outrec.owner = split; // found in split
 			return true;
 		}
 		return false;
+	}
+
+	/**
+	 * Returns whether any vertex of op1 is on the given side of op2 even when moved
+	 * a little, since a vertex near the boundary can change sides after rounding.
+	 */
+	private static boolean HasVertexClearlyOn(OutPt op1, OutPt op2, PointInPolygonResult side) {
+		final int k = 2;
+		OutPt op = op1;
+		do {
+			final Point64 p = op.pt;
+			if (PointInOpPolygon(p, op2) == side && PointInOpPolygon(new Point64(p.x - k, p.y - k), op2) == side
+					&& PointInOpPolygon(new Point64(p.x + k, p.y - k), op2) == side
+					&& PointInOpPolygon(new Point64(p.x - k, p.y + k), op2) == side
+					&& PointInOpPolygon(new Point64(p.x + k, p.y + k), op2) == side) {
+				return true;
+			}
+			op = op.next;
+		} while (op != op1);
+		return false;
+	}
+
+	private void BuildSweepBands() {
+		final long limit = 1L << 44;
+		final List<SweepBand> bands = new ArrayList<>(minimaList.size());
+
+		for (LocalMinima lm : minimaList) {
+			Vertex v = lm.vertex;
+			SweepBand band = new SweepBand(v.pt.y);
+			do {
+				band.top = Math.min(band.top, v.pt.y);
+				band.bottom = Math.max(band.bottom, v.pt.y);
+				band.isSmall = band.isSmall && Math.abs(v.pt.x) <= limit && Math.abs(v.pt.y) <= limit;
+				v = v.next;
+			} while ((v.flags & VertexFlags.LocalMin) == VertexFlags.None);
+			// the edge into the next minimum spans up to it
+			band.bottom = Math.max(band.bottom, v.pt.y);
+			bands.add(band);
+		}
+
+		bands.sort((a, b) -> Long.compare(a.top, b.top));
+		SweepBand last = null;
+		for (SweepBand band : bands) {
+			if (last != null && band.top <= last.bottom) {
+				last.bottom = Math.max(last.bottom, band.bottom);
+				last.isSmall = last.isSmall && band.isSmall;
+			} else {
+				sweepBands.add(band);
+				last = band;
+			}
+		}
+	}
+
+	/**
+	 * Beyond 2^44 the sweep's rounding has nested rings where they don't lie. Only
+	 * edges in the ring's band can share a scanline with it, so input elsewhere
+	 * can't change where the sweep closes it.
+	 */
+	private boolean IsInputSmall(OutRec outrec) {
+		if (sweepBands.isEmpty()) {
+			BuildSweepBands();
+		}
+		// find the last band starting at or above the ring's top
+		int lo = 0, hi = sweepBands.size();
+		while (lo < hi) {
+			final int mid = (lo + hi) >>> 1;
+			if (sweepBands.get(mid).top <= outrec.bounds.top) {
+				lo = mid + 1;
+			} else {
+				hi = mid;
+			}
+		}
+		return lo > 0 && sweepBands.get(lo - 1).isSmall;
+	}
+
+	/**
+	 * An unplaced sibling keeps its sweep owner, and one placed as the sweep has it
+	 * holds the parent the sweep gives it, so a sibling of the ring's sweep type
+	 * adds no nesting level, and nor does a ring joined into its owner.
+	 */
+	private static boolean IsSweepSibling(OutRec owner, OutRec outrec) {
+		return (owner.isSweepRing && owner.isSweepOuter == outrec.isSweepOuter && (owner.polypath == null || owner.nestsAsSweep)) || owner.isJoined;
+	}
+
+	/**
+	 * At a ring's close the region right of the previous hot edge is the ring's
+	 * exterior, which settles containment exactly where vertex tests can't, as when
+	 * the rings overlap by under a unit (PolyClipping/Clipper2#15).
+	 */
+	private void CheckSweepOwner(OutRec outrec, OutRec sweepOwner, PolyPathBase polypath) {
+		if (!sweepOwner.isSweepRing) {
+			return;
+		}
+
+		// an owner the sweep left unowned goes to the root unchanged, so it nests as the
+		// sweep has it before it's placed
+		final boolean atRoot = sweepOwner.polypath == null && sweepOwner.owner == null && CheckBounds(sweepOwner);
+		if (!atRoot && (sweepOwner.polypath == null || !sweepOwner.nestsAsSweep)) {
+			return;
+		}
+
+		final boolean inside = sweepOwner.isSweepOuter != outrec.isSweepOuter;
+		final OutRec expected = inside ? sweepOwner : sweepOwner.owner;
+
+		if (outrec.owner != expected) {
+			if ((!inside && outrec.owner != sweepOwner) || !IsInputSmall(outrec) || HasVertexClearlyOn(outrec.pts, sweepOwner.pts,
+					inside ? PointInPolygonResult.IsOutside : PointInPolygonResult.IsInside)) {
+				return;
+			}
+			outrec.owner = expected;
+			if (expected != null && expected.polypath == null) {
+				RecursiveCheckOwners(expected, polypath);
+			}
+		}
+
+		outrec.nestsAsSweep = true;
 	}
 
 	private void RecursiveCheckOwners(OutRec outrec, PolyPathBase polypath) {
@@ -3027,20 +3620,56 @@ abstract class ClipperBase {
 			return;
 		}
 
-		while (outrec.owner != null) {
-			if (outrec.owner.splits != null && CheckSplitOwner(outrec, outrec.owner.splits)) {
+		OutRec sweepOwner = outrec.isSweepRing ? outrec.owner : null;
+		while (sweepOwner != null && sweepOwner.isJoined) {
+			sweepOwner = sweepOwner.owner;
+		}
+
+		boolean sweepChain = outrec.isSweepRing;
+		OutRec chainEnd = null;
+		// a disposed split leads past its source to the source's owner, which the search
+		// then skips. Once the ring lies in an owner's bounds but not inside it, they
+		// may overlap by under a unit, and from there a disposed split counts as before
+		boolean skipDisposed = true;
+
+		// a twist's owner was checked when it was kept, and its corners on the owner's
+		// boundary leave containment ambiguous
+		while (outrec.owner != null && !outrec.isTwist) {
+			if (outrec.owner.splits != null
+					&& CheckSplitOwner(outrec, outrec.owner.splits, skipDisposed ? GetRealOutRec(outrec.owner.owner) : null)) {
 				break;
 			}
-			if (outrec.owner.pts != null && CheckBounds(outrec.owner) && Path1InsidePath2(outrec.pts, outrec.owner.pts)) {
-				break;
+			if (outrec.owner.pts != null && CheckBounds(outrec.owner) && outrec.owner.bounds.contains(outrec.bounds)) {
+				if (Path1InsidePath2(outrec.pts, outrec.owner, pipIndexThreshold)) {
+					chainEnd = outrec.owner;
+					break;
+				}
+				skipDisposed = false;
 			}
+			sweepChain = sweepChain && IsSweepSibling(outrec.owner, outrec);
 			outrec.owner = outrec.owner.owner;
 		}
 
+		if (outrec.owner != null && outrec.owner.polypath == null) {
+			RecursiveCheckOwners(outrec.owner, polypath);
+		}
+
+		// the chain ends at the root or inside a ring of the other type, as the sweep has
+		// it if that ring nests so
+		outrec.nestsAsSweep = sweepChain && (outrec.owner == null || (outrec.owner == chainEnd && chainEnd.isSweepRing
+				&& chainEnd.isSweepOuter != outrec.isSweepOuter && chainEnd.nestsAsSweep));
+
+		// past same-type siblings, the ring the climb accepts is the one the sweep puts
+		// the ring beside
+		if (sweepChain && chainEnd != null && chainEnd.isSweepRing && chainEnd.isSweepOuter == outrec.isSweepOuter) {
+			sweepOwner = chainEnd;
+		}
+
+		if (sweepOwner != null) {
+			CheckSweepOwner(outrec, sweepOwner, polypath);
+		}
+
 		if (outrec.owner != null) {
-			if (outrec.owner.polypath == null) {
-				RecursiveCheckOwners(outrec.owner, polypath);
-			}
 			outrec.polypath = outrec.owner.polypath.addChild(outrec.path);
 		} else {
 			outrec.polypath = polypath.addChild(outrec.path);
@@ -3092,23 +3721,13 @@ abstract class ClipperBase {
 	 */
 	public final Rect64 getBounds() {
 		Rect64 bounds = Clipper.InvalidRect64.clone();
-		for (Vertex t : vertexList) {
-			Vertex v = t;
-			do {
-				if (v.pt.x < bounds.left) {
-					bounds.left = v.pt.x;
-				}
-				if (v.pt.x > bounds.right) {
-					bounds.right = v.pt.x;
-				}
-				if (v.pt.y < bounds.top) {
-					bounds.top = v.pt.y;
-				}
-				if (v.pt.y > bounds.bottom) {
-					bounds.bottom = v.pt.y;
-				}
-				v = v.next;
-			} while (v != t);
+		// nb: vertexList holds every vertex, including some that aren't linked into a
+		// ring
+		for (Vertex v : vertexList) {
+			bounds.left = Math.min(bounds.left, v.pt.x);
+			bounds.right = Math.max(bounds.right, v.pt.x);
+			bounds.top = Math.min(bounds.top, v.pt.y);
+			bounds.bottom = Math.max(bounds.bottom, v.pt.y);
 		}
 		return bounds.isEmpty() ? new Rect64(0, 0, 0, 0) : bounds;
 	}

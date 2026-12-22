@@ -125,6 +125,45 @@ class TestRectClip {
 
 	}
 
+	@Test
+	void testRectClipSharedEdge() {
+		// the shared edge crosses the top of the rect at exactly x = 7.5, and the two
+		// triangles give it in opposite directions, so both must round that crossing to
+		// the same point
+		Rect64 rect = new Rect64(-10, 115, 30, 150);
+		Paths64 adjacent = new Paths64(Clipper.makePath(new long[] { 0, 100, 11, 122, 0, 144 }),
+				Clipper.makePath(new long[] { 11, 122, 0, 100, 11, 78 }));
+		Paths64 separate = Clipper.rectClip(rect, adjacent);
+		Paths64 merged = Clipper.rectClip(rect, Clipper.union(adjacent, FillRule.NonZero));
+		assertEquals(Clipper.area(merged), Clipper.area(separate));
+	}
+
+	@Test
+	void testRectClipVertexOnBoundary() {
+		// a vertex on the rect's left edge used to lose the whole polygon
+		Rect64 rect = new Rect64(0, -16, 37, 20);
+		Paths64 subject = new Paths64(Clipper.makePath(new long[] { 0, 0, 40, 0, 40, 40, 0, 40 }));
+		Paths64 solution = Clipper.rectClip(rect, subject);
+		assertEquals(1, solution.size());
+		assertEquals(37 * 20, Clipper.area(solution));
+	}
+
+	@Test
+	void testRectClipLinesPassingThrough() {
+		Rect64 rect = new Rect64(0, 0, 100, 100);
+		Paths64 solution = Clipper.rectClipLines(rect, new Paths64(Clipper.makePath(new long[] { -50, 50, 150, 50 })));
+		assertEquals(new Paths64(Clipper.makePath(new long[] { 0, 50, 100, 50 })), solution);
+	}
+
+	@Test
+	void testRectClipLinesKeepsInnerVertices() {
+		Rect64 rect = new Rect64(0, 0, 100, 100);
+		Paths64 solution = Clipper.rectClipLines(rect,
+				new Paths64(Clipper.makePath(new long[] { -50, 50, 50, 50, 50, 150, 80, 150, 80, 50 })));
+		assertEquals(new Paths64(Clipper.makePath(new long[] { 0, 50, 50, 50, 50, 100 }), Clipper.makePath(new long[] { 80, 100, 80, 50 })),
+				solution);
+	}
+
 	private static Path64 clipper(Rect64 r, Paths64 subject) {
 		return Clipper.intersect(subject, new Paths64(r.asPath()), FillRule.EvenOdd).get(0);
 	}

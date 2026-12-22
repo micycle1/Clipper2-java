@@ -2,18 +2,23 @@ package com.github.micycle1.clipper2;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.util.Arrays;
 import java.util.Collections;
-import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
 import com.github.micycle1.clipper2.Clipper;
+import com.github.micycle1.clipper2.core.FillRule;
+import com.github.micycle1.clipper2.core.InternalClipper;
 import com.github.micycle1.clipper2.core.Path64;
 import com.github.micycle1.clipper2.core.Paths64;
 import com.github.micycle1.clipper2.core.PathsD;
 import com.github.micycle1.clipper2.core.Point64;
 import com.github.micycle1.clipper2.core.PointD;
+import com.github.micycle1.clipper2.core.Rect64;
+import com.github.micycle1.clipper2.engine.PointInPolygonResult;
 import com.github.micycle1.clipper2.offset.ClipperOffset;
+import com.github.micycle1.clipper2.offset.DeltaCallback64;
 import com.github.micycle1.clipper2.offset.EndType;
 import com.github.micycle1.clipper2.offset.JoinType;
 
@@ -58,7 +63,7 @@ class TestOffsets {
 
 	@Test
 	void TestOffsets3() { // see #424
-		Paths64 subjects = new Paths64(List.of(Clipper.makePath(new long[] { 1525311078, 1352369439, 1526632284, 1366692987, 1519397110, 1367437476, 1520246456,
+		Paths64 subjects = new Paths64(Arrays.asList(Clipper.makePath(new long[] { 1525311078, 1352369439, 1526632284, 1366692987, 1519397110, 1367437476, 1520246456,
 				1380177674, 1520613458, 1385913385, 1517383844, 1386238444, 1517771817, 1392099983, 1518233190, 1398758441, 1518421934, 1401883197, 1518694564,
 				1406612275, 1520267428, 1430289121, 1520770744, 1438027612, 1521148232, 1443438264, 1521441833, 1448964260, 1521683005, 1452518932, 1521819320,
 				1454374912, 1527943004, 1454154711, 1527649403, 1448523858, 1535901696, 1447989084, 1535524209, 1442788147, 1538953052, 1442463089, 1541553521,
@@ -75,19 +80,19 @@ class TestOffsets {
 
 	@Test
 	void TestOffsets4() { // see #482
-		Paths64 paths = new Paths64(List.of(Clipper.makePath(new long[] { 0, 0, 20000, 200, 40000, 0, 40000, 50000, 0, 50000, 0, 0 })));
+		Paths64 paths = new Paths64(Arrays.asList(Clipper.makePath(new long[] { 0, 0, 20000, 200, 40000, 0, 40000, 50000, 0, 50000, 0, 0 })));
 		Paths64 solution = Clipper.inflatePaths(paths, -5000, JoinType.Square, EndType.Polygon);
 		assertEquals(5, solution.get(0).size());
 
-		paths = new Paths64(List.of(Clipper.makePath(new long[] { 0, 0, 20000, 400, 40000, 0, 40000, 50000, 0, 50000, 0, 0 })));
+		paths = new Paths64(Arrays.asList(Clipper.makePath(new long[] { 0, 0, 20000, 400, 40000, 0, 40000, 50000, 0, 50000, 0, 0 })));
 		solution = Clipper.inflatePaths(paths, -5000, JoinType.Square, EndType.Polygon);
 		assertEquals(5, solution.get(0).size());
 
-		paths = new Paths64(List.of(Clipper.makePath(new long[] { 0, 0, 20000, 400, 40000, 0, 40000, 50000, 0, 50000, 0, 0 })));
+		paths = new Paths64(Arrays.asList(Clipper.makePath(new long[] { 0, 0, 20000, 400, 40000, 0, 40000, 50000, 0, 50000, 0, 0 })));
 		solution = Clipper.inflatePaths(paths, -5000, JoinType.Round, EndType.Polygon, 2, 100);
 		assertTrue(solution.get(0).size() > 5);
 
-		paths = new Paths64(List.of(Clipper.makePath(new long[] { 0, 0, 20000, 1500, 40000, 0, 40000, 50000, 0, 50000, 0, 0 })));
+		paths = new Paths64(Arrays.asList(Clipper.makePath(new long[] { 0, 0, 20000, 1500, 40000, 0, 40000, 50000, 0, 50000, 0, 0 })));
 		solution = Clipper.inflatePaths(paths, -5000, JoinType.Round, EndType.Polygon, 2, 100);
 		assertTrue(solution.get(0).size() > 5);
 	}
@@ -101,7 +106,7 @@ class TestOffsets {
 				267, -79, 260, -99, 253, -116, 245, -133, 235, -150, 223, -167, 212, -181, 197, -197, 182, -211, 168, -222, 152, -233, 135, -243, 114, -254, 97,
 				-261, 80, -267, 59, -272, 42, -275, 20, -278 });
 
-		Paths64 subjects = new Paths64(List.of(squarePath, complexPath));
+		Paths64 subjects = new Paths64(Arrays.asList(squarePath, complexPath));
 
 		final double offset = -50;
 		ClipperOffset offseter = new ClipperOffset();
@@ -119,7 +124,7 @@ class TestOffsets {
 	@Test
 	void TestOffsets7() { // (#593 & #715)
 		Paths64 solution;
-		Paths64 subject = new Paths64(List.of(Clipper.makePath(new long[] { 0, 0, 100, 0, 100, 100, 0, 100 })));
+		Paths64 subject = new Paths64(Arrays.asList(Clipper.makePath(new long[] { 0, 0, 100, 0, 100, 100, 0, 100 })));
 
 		solution = Clipper.inflatePaths(subject, -50, JoinType.Miter, EndType.Polygon);
 		assertEquals(0, solution.size());
@@ -133,14 +138,14 @@ class TestOffsets {
 		solution = Clipper.inflatePaths(subject, 10, JoinType.Miter, EndType.Polygon);
 		assertEquals(1, solution.size());
 
-		subject = new Paths64(List.of(subject.get(0)));
+		subject = new Paths64(Arrays.asList(subject.get(0)));
 		solution = Clipper.inflatePaths(subject, -50, JoinType.Miter, EndType.Polygon);
 		assertEquals(0, solution.size());
 	}
 
 	@Test
 	void TestOffsets8() { // (#724)
-		Paths64 subject = new Paths64(List.of(Clipper.makePath(new long[] { 91759700, -49711991, 83886095, -50331657, -872415388, -50331657, -880288993,
+		Paths64 subject = new Paths64(Arrays.asList(Clipper.makePath(new long[] { 91759700, -49711991, 83886095, -50331657, -872415388, -50331657, -880288993,
 				-49711991, -887968725, -47868251, -895265482, -44845834, -901999593, -40719165, -908005244, -35589856, -913134553, -29584205, -917261224,
 				-22850094, -920283639, -15553337, -922127379, -7873605, -922747045, 0, -922747045, 1434498600, -922160557, 1442159790, -920414763, 1449642437,
 				-917550346, 1456772156, -913634061, 1463382794, -908757180, 1469320287, -903033355, 1474446264, -896595982, 1478641262, -889595081, 1481807519,
@@ -198,7 +203,7 @@ class TestOffsets {
 
 	@Test
 	void TestOffsets9() { // (#733)
-		// solution orientations should match subject orientations UNLESS
+		// solutions are positive whatever the subject's orientation, UNLESS
 		// reverse_solution is set true in ClipperOffset's constructor
 
 		// start subject's orientation positive ...
@@ -213,27 +218,27 @@ class TestOffsets {
 		solution = Clipper.inflatePaths(subject, 50, JoinType.Miter, EndType.Polygon);
 		assertEquals(1, solution.size());
 		assertTrue(Math.abs(Clipper.area(solution.get(0))) > Math.abs(Clipper.area(subject.get(0))));
-		assertFalse(Clipper.isPositive(solution.get(0)));
+		assertTrue(Clipper.isPositive(solution.get(0)));
 
 		ClipperOffset co = new ClipperOffset(2, 0, false, true); // last param. reverses solution
 		co.addPaths(subject, JoinType.Miter, EndType.Polygon);
 		co.execute(50, solution);
 		assertEquals(1, solution.size());
 		assertTrue(Math.abs(Clipper.area(solution.get(0))) > Math.abs(Clipper.area(subject.get(0))));
-		assertTrue(Clipper.isPositive(solution.get(0)));
+		assertFalse(Clipper.isPositive(solution.get(0)));
 
 		// add a hole (ie has reverse orientation to outer path)
 		subject.add(Clipper.makePath(new long[] { 130, 130, 170, 130, 170, 370, 130, 370 }));
 		solution = Clipper.inflatePaths(subject, 30, JoinType.Miter, EndType.Polygon);
 		assertEquals(1, solution.size());
-		assertFalse(Clipper.isPositive(solution.get(0)));
+		assertTrue(Clipper.isPositive(solution.get(0)));
 
 		co.clear(); // should still reverse solution orientation
 		co.addPaths(subject, JoinType.Miter, EndType.Polygon);
 		co.execute(30, solution);
 		assertEquals(1, solution.size());
 		assertTrue(Math.abs(Clipper.area(solution.get(0))) > Math.abs(Clipper.area(subject.get(0))));
-		assertTrue(Clipper.isPositive(solution.get(0)));
+		assertFalse(Clipper.isPositive(solution.get(0)));
 
 		solution = Clipper.inflatePaths(subject, -15, JoinType.Miter, EndType.Polygon);
 		assertEquals(0, solution.size());
@@ -241,7 +246,7 @@ class TestOffsets {
 
 	@Test
 	void TestOffsets10() { // see #715
-		Paths64 subjects = new Paths64(List.of(Clipper.makePath(new long[] { 508685336, -435806096, 509492982, -434729201, 509615525, -434003092, 509615525,
+		Paths64 subjects = new Paths64(Arrays.asList(Clipper.makePath(new long[] { 508685336, -435806096, 509492982, -434729201, 509615525, -434003092, 509615525,
 				493372891, 509206033, 494655198, 508129138, 495462844, 507403029, 495585387, -545800889, 495585387, -547083196, 495175895, -547890842,
 				494099000, -548013385, 493372891, -548013385, -434003092, -547603893, -435285399, -546526998, -436093045, -545800889, -436215588, 507403029,
 				-436215588 }), Clipper.makePath(new long[] { 106954765, -62914568, 106795129, -63717113, 106340524, -64397478, 105660159, -64852084, 104857613,
@@ -274,7 +279,7 @@ class TestOffsets {
 
 	@Test
 	void TestOffsets13() { // see #965
-		Path64 subject1 = new Path64(List.of(new Point64(0, 0), new Point64(0, 10), new Point64(10, 0)));
+		Path64 subject1 = new Path64(Arrays.asList(new Point64(0, 0), new Point64(0, 10), new Point64(10, 0)));
 		double delta = 2;
 
 		Paths64 subjects1 = new Paths64();
@@ -285,10 +290,581 @@ class TestOffsets {
 
 		Paths64 subjects2 = new Paths64();
 		subjects2.add(subject1);
-		subjects2.add(new Path64(List.of(new Point64(0, 20)))); // single-point path should not change output
+		// adding this single-point path must not change how the triangle is offset
+		subjects2.add(new Path64(Arrays.asList(new Point64(0, 20))));
 		Paths64 solution2 = Clipper.inflatePaths(subjects2, delta, JoinType.Miter, EndType.Polygon);
 		long area2 = Math.round(Math.abs(Clipper.area(solution2)));
-		assertEquals(122L, area2);
+		assertEquals(122L + 16, area2); // the point becomes a separate 4x4 square
+	}
+
+	@Test
+	void TestOffsetsJoinedTwoPointPathOrder() {
+		// a 2-point joined path gets open path ends, which must not carry over to the
+		// next path
+		Path64 two = Clipper.makePath(new long[] { 0, 0, 100, 0 });
+		Path64 tri = Clipper.makePath(new long[] { 0, 1000, 500, 1000, 500, 1500 });
+		double triFirst = Clipper.area(Clipper.inflatePaths(new Paths64(tri, two), 20, JoinType.Miter, EndType.Joined));
+		double twoFirst = Clipper.area(Clipper.inflatePaths(new Paths64(two, tri), 20, JoinType.Miter, EndType.Joined));
+		assertEquals(73268.5, triFirst);
+		assertEquals(triFirst, twoFirst);
+	}
+
+	@Test
+	void TestOffsetsDegenerateGroupKeepsDeltaSign() {
+		// a polygon group without a closed path must not change the delta of later
+		// groups
+		Path64 line = Clipper.makePath(new long[] { 0, 500, 100, 500 });
+		Path64 square = Clipper.makePath(new long[] { 0, 0, 100, 0, 100, 100, 0, 100 });
+
+		ClipperOffset lineOffset = new ClipperOffset();
+		lineOffset.addPath(line, JoinType.Miter, EndType.Polygon);
+		Paths64 lineSolution = new Paths64();
+		lineOffset.execute(-10, lineSolution);
+
+		ClipperOffset squareOffset = new ClipperOffset();
+		squareOffset.addPath(square, JoinType.Miter, EndType.Polygon);
+		Paths64 squareSolution = new Paths64();
+		squareOffset.execute(-10, squareSolution);
+		assertEquals(6400, Clipper.area(squareSolution));
+
+		ClipperOffset bothOffset = new ClipperOffset();
+		bothOffset.addPath(line, JoinType.Miter, EndType.Polygon);
+		bothOffset.addPath(square, JoinType.Miter, EndType.Polygon);
+		Paths64 bothSolution = new Paths64();
+		bothOffset.execute(-10, bothSolution);
+		assertEquals(Clipper.area(lineSolution) + Clipper.area(squareSolution), Clipper.area(bothSolution));
+	}
+
+	@Test
+	void TestOffsetsDeltaCallbackRoundPointOrder() {
+		// a single point must be rounded for its own delta, not the arc steps left by
+		// an earlier path
+		Path64 point = Clipper.makePath(new long[] { 0, 0 });
+		Path64 line = Clipper.makePath(new long[] { 0, 1000, 100, 1000 });
+		double[] areas = new double[2];
+
+		for (int i = 0; i < 2; ++i) {
+			ClipperOffset offset = new ClipperOffset();
+			offset.addPaths(i == 0 ? new Paths64(point, line) : new Paths64(line, point), JoinType.Round, EndType.Joined);
+			offset.setDeltaCallBack64((path, pathNorms, currPt, prevPt) -> 20.0);
+			Paths64 solution = new Paths64();
+			offset.execute(1.0, solution);
+			areas[i] = Clipper.area(solution);
+		}
+
+		assertEquals(areas[1], areas[0]);
+	}
+
+	@Test
+	void TestOffsetsSinglePointDeltaCallbackNormals() {
+		ClipperOffset offset = new ClipperOffset();
+		// the points come before and after a longer path so neither can see another
+		// path's normals
+		offset.addPaths(new Paths64(Clipper.makePath(new long[] { 0, 0 }), Clipper.makePath(new long[] { 100, 0, 200, 0, 200, 100 }),
+				Clipper.makePath(new long[] { 500, 500 })), JoinType.Square, EndType.Polygon);
+
+		boolean[] normalsMatchPath = { true };
+		offset.setDeltaCallBack64((path, pathNorms, currPt, prevPt) -> {
+			normalsMatchPath[0] = normalsMatchPath[0] && pathNorms.size() == path.size();
+			return 10.0;
+		});
+
+		Paths64 solution = new Paths64();
+		offset.execute(1.0, solution);
+		assertTrue(normalsMatchPath[0]);
+		assertEquals(3, solution.size());
+	}
+
+	@Test
+	void TestOffsetsEmptyOpenPath() {
+		Path64 line = Clipper.makePath(new long[] { 0, 0, 10, 0 });
+
+		for (EndType et : new EndType[] { EndType.Joined, EndType.Butt, EndType.Square, EndType.Round }) {
+			assertEquals(Clipper.inflatePaths(new Paths64(line), 10, JoinType.Square, et),
+					Clipper.inflatePaths(new Paths64(new Path64(), line), 10, JoinType.Square, et), et.toString());
+		}
+	}
+
+	@Test
+	void TestOffsetsEmptyGroupOrientation() {
+		// an empty group in front of a clockwise polygon must not empty the solution
+		Path64 clockwiseSquare = Clipper.makePath(new long[] { 0, 0, 0, 100, 100, 100, 100, 0 });
+
+		ClipperOffset offset = new ClipperOffset();
+		offset.addPath(new Path64(), JoinType.Miter, EndType.Polygon);
+		offset.addPath(clockwiseSquare, JoinType.Miter, EndType.Polygon);
+		Paths64 solution = new Paths64();
+		offset.execute(10, solution);
+		assertEquals(14400, Clipper.area(solution));
+	}
+
+	@Test
+	void TestOffsetsOpenPathBesideClockwisePolygon() {
+		// every group's outers are wound positively, so an open path is kept beside a
+		// clockwise polygon
+		ClipperOffset offset = new ClipperOffset();
+		offset.addPath(Clipper.makePath(new long[] { 0, 0, 0, 100, 100, 100, 100, 0 }), JoinType.Miter, EndType.Polygon);
+		offset.addPath(Clipper.makePath(new long[] { 0, 500, 100, 500 }), JoinType.Miter, EndType.Butt);
+		Paths64 solution = new Paths64();
+		offset.execute(10, solution);
+		assertEquals(120 * 120 + 100 * 20, Clipper.area(solution));
+	}
+
+	@Test
+	void TestOffsetsReversedGroupSinglePoint() {
+		// a clockwise group must offset its points exactly as a counter-clockwise group
+		// does
+		Path64 square = Clipper.makePath(new long[] { 0, 0, 100, 0, 100, 100, 0, 100 });
+		Path64 clockwiseSquare = Clipper.makePath(new long[] { 0, 0, 0, 100, 100, 100, 100, 0 });
+		Path64 point = Clipper.makePath(new long[] { 500, 500 });
+
+		for (double delta : new double[] { 10, -10 }) {
+			Paths64 expected = Clipper.inflatePaths(new Paths64(square, point), delta, JoinType.Miter, EndType.Polygon);
+			Paths64 solution = Clipper.inflatePaths(new Paths64(clockwiseSquare, point), delta, JoinType.Miter, EndType.Polygon);
+			assertEquals(expected.size(), solution.size());
+			assertEquals(Clipper.area(expected), Clipper.area(solution));
+		}
+	}
+
+	@Test
+	void TestOffsetsDegeneratePathsFollowDeltaSign() {
+		// points and lines have no area, so a positive delta grows them and a negative
+		// one erodes them away
+		Path64 point = Clipper.makePath(new long[] { 500, 500 });
+		Path64 line = Clipper.makePath(new long[] { 500, 500, 600, 500 });
+		Path64 square = Clipper.makePath(new long[] { 0, 0, 100, 0, 100, 100, 0, 100 });
+		Path64 innerLine = Clipper.makePath(new long[] { 30, 50, 70, 50 });
+		PathsD pointD = new PathsD();
+		pointD.add(Clipper.makePath(new double[] { 5.0, 5.0 }));
+
+		assertEquals(400, Clipper.area(Clipper.inflatePaths(new Paths64(point), 10, JoinType.Miter, EndType.Polygon)));
+		assertEquals(2400, Clipper.area(Clipper.inflatePaths(new Paths64(line), 10, JoinType.Miter, EndType.Polygon)));
+		assertTrue(Clipper.inflatePaths(new Paths64(point), -10, JoinType.Miter, EndType.Polygon).isEmpty());
+		assertTrue(Clipper.inflatePaths(new Paths64(line), -10, JoinType.Miter, EndType.Polygon).isEmpty());
+		assertTrue(Clipper.inflatePaths(pointD, -1, JoinType.Miter, EndType.Polygon, 2, 0, 2).isEmpty());
+
+		// open paths are offset by their width, whatever the sign
+		assertEquals(400, Clipper.area(Clipper.inflatePaths(new Paths64(point), -10, JoinType.Miter, EndType.Square)));
+		assertEquals(2400, Clipper.area(Clipper.inflatePaths(new Paths64(line), -10, JoinType.Miter, EndType.Square)));
+
+		// a bow-tie has no net area but is not flat, so it keeps growing as before
+		Path64 bowTie = Clipper.makePath(new long[] { 0, 0, 100, 100, 0, 100, 100, 0 });
+		assertEquals(5750, Clipper.area(Clipper.inflatePaths(new Paths64(bowTie), -10, JoinType.Miter, EndType.Polygon)));
+		assertEquals(Clipper.area(Clipper.inflatePaths(new Paths64(square), -10, JoinType.Miter, EndType.Polygon)),
+				Clipper.area(Clipper.inflatePaths(new Paths64(square, innerLine), -10, JoinType.Miter, EndType.Polygon)));
+
+		// this hole's area rounds to zero in floating point, but it is not flat and
+		// must survive
+		Path64 outer = Clipper.makePath(new long[] { -100, 999999900, 10000101, 999999900, 10000101, 1010000100, -100, 1010000100 });
+		Path64 hole = Clipper.makePath(new long[] { 10000001, 1010000000, 10000000, 1009999999, 0, 1000000000 });
+		assertEquals(2, Clipper.inflatePaths(new Paths64(outer, hole), -10, JoinType.Miter, EndType.Polygon).size());
+	}
+
+	@Test
+	void TestOffsetsDegeneratePathCallbackKeepsGrowth() {
+		// the line grows at one end and erodes at the other, and its eroded end must
+		// not cut into the square
+		Path64 line = Clipper.makePath(new long[] { 0, 0, 100, 0 });
+		Path64 square = Clipper.makePath(new long[] { -50, -50, 150, -50, 150, 50, -50, 50 });
+		DeltaCallback64 deltaCb = (path, pathNorms, currPt, prevPt) -> {
+			if (path.size() != 2) {
+				return 0.0;
+			}
+			return currPt == 0 ? -20.0 : 10.0;
+		};
+
+		for (JoinType joinType : new JoinType[] { JoinType.Miter, JoinType.Square, JoinType.Bevel, JoinType.Round }) {
+			ClipperOffset co = new ClipperOffset();
+			co.addPaths(new Paths64(square, line), joinType, EndType.Polygon);
+			Paths64 solution = new Paths64();
+			co.execute(deltaCb, solution);
+			assertEquals(Clipper.area(square), Clipper.area(solution), joinType.toString());
+
+			// alone, the grown end survives
+			co.clear();
+			co.addPath(line, joinType, EndType.Polygon);
+			co.execute(deltaCb, solution);
+			assertTrue(Clipper.area(solution) > 0, joinType.toString());
+		}
+	}
+
+	@Test
+	void TestOffsetsInsignificantDeltaDropsOpenPaths() {
+		// an open path offset by less than half a unit has no width, so it must not be
+		// closed into a polygon
+		Path64 openPath = Clipper.makePath(new long[] { 200, 0, 300, 0, 300, 100 });
+		Path64 square = Clipper.makePath(new long[] { 0, 0, 100, 0, 100, 100, 0, 100 });
+		PathsD openPathD = new PathsD();
+		openPathD.add(Clipper.makePath(new double[] { 2, 0, 3, 0, 3, 1 }));
+
+		for (EndType endType : new EndType[] { EndType.Joined, EndType.Butt, EndType.Square, EndType.Round }) {
+			assertTrue(Clipper.inflatePaths(new Paths64(openPath), 0.3, JoinType.Miter, endType).isEmpty());
+			assertTrue(Clipper.inflatePaths(new Paths64(openPath), 0, JoinType.Miter, endType).isEmpty());
+			assertTrue(Clipper.inflatePaths(openPathD, 0, JoinType.Miter, endType, 2, 0, 2).isEmpty());
+
+			ClipperOffset co = new ClipperOffset();
+			co.addPath(square, JoinType.Miter, EndType.Polygon);
+			co.addPath(openPath, JoinType.Miter, endType);
+			Paths64 solution = new Paths64();
+			co.execute(0.3, solution);
+			assertEquals(Clipper.inflatePaths(new Paths64(square), 0.3, JoinType.Miter, EndType.Polygon), solution);
+		}
+	}
+
+	@Test
+	void TestOffsetsNonNegativeInputKeepsRegion() {
+		// axis-aligned teeth and an integer delta make every crossing exact
+		final long top = 300, bottom = 100, gap = 50;
+		Path64 comb = Clipper.makePath(new long[] { 0, 0, 450, 0, 450, 300 });
+
+		for (long x = 400; x >= 0; x -= 100) {
+			comb.add(new Point64(x, top));
+			comb.add(new Point64(x, bottom));
+			comb.add(new Point64(x - gap, bottom));
+			comb.add(new Point64(x - gap, top));
+		}
+
+		comb.remove(comb.size() - 1);
+		comb.remove(comb.size() - 1);
+		Path64 hole = Clipper.makePath(new long[] { 200, 15, 200, 85, 320, 85, 320, 55, 260, 55, 260, 15 });
+		Paths64 combAndHole = new Paths64(comb, hole);
+
+		assertTrue(Clipper.xor(offsetRound(combAndHole, 10, true), offsetRound(combAndHole, 10, false), FillRule.NonZero).isEmpty());
+
+		// the bend's offset edges cross at (111.55, 123.1), unless arc steps beyond a
+		// quarter turn disable the crossing
+		Paths64 bend = new Paths64(Clipper.makePath(new long[] { 0, 0, 200, 0, 200, 100, 100, 100, 70, 140, 0, 140 }));
+		Paths64 crossed = offsetRound(bend, 23.1, true);
+		assertEquals(1, crossed.size());
+		assertTrue(crossed.get(0).contains(new Point64(112, 123)));
+		assertEquals(offsetRound(bend, 23.1, false, 23.1), offsetRound(bend, 23.1, true, 23.1));
+
+		// each corner of the hole needs 11 units of its 15-unit edges, so two corners
+		// can't share one
+		Paths64 narrowHole = new Paths64(Clipper.makePath(new long[] { 0, 0, 100, 0, 100, 100, 0, 100 }),
+				Clipper.makePath(new long[] { 40, 40, 40, 55, 55, 55, 55, 40 }));
+		assertEquals(1, offsetRound(narrowHole, 10, true).size());
+
+		// a join with an edge reaching where doubles are coarser than a unit keeps its
+		// loop, as the sweep would round that edge onto a crossing 123 units away
+		final long far = 3L << 58, side = 4096;
+		Paths64 reachFar = new Paths64(Clipper.makePath(new long[] { side, 0, 0, 0, -far, far, -far - side, far, -far - side, -side, side, -side }));
+		assertEquals(offsetRound(reachFar, 320, false), offsetRound(reachFar, 320, true));
+
+		// a group of another join type keeps every group's concave loops
+		Paths64[] withSquare = { new Paths64(), new Paths64() };
+		for (int i = 0; i < 2; ++i) {
+			ClipperOffset co = new ClipperOffset();
+			co.setNonNegativeInput(i == 0);
+			co.addPaths(bend, JoinType.Round, EndType.Polygon);
+			co.addPath(Clipper.makePath(new long[] { 500, 0, 600, 0, 600, 100, 500, 100 }), JoinType.Square, EndType.Polygon);
+			co.execute(23.1, withSquare[i]);
+		}
+		assertEquals(withSquare[1], withSquare[0]);
+
+		// an edge too short to reach past its concave end, and a concave turn of more
+		// than 90 degrees, keep their loops
+		Paths64 shortEdge = new Paths64(Clipper.makePath(new long[] { 5230, 3140, 5270, 3120, 3880, 4160, 2000, 0 }));
+		Paths64 sharpTurn = new Paths64(Clipper.makePath(new long[] { 297, 198, 269, 147, 287, 186, 250, 108 }));
+		assertEquals(offsetRound(shortEdge, 474.5, false), offsetRound(shortEdge, 474.5, true));
+		assertEquals(offsetRound(sharpTurn, 10, false), offsetRound(sharpTurn, 10, true));
+	}
+
+	@Test
+	void TestOffsetsNearReversedConcaveJoins() {
+		// shrinking a needle far past its width must leave nothing, whatever its tip
+		// joins add
+		Paths64 needle = new Paths64(Clipper.makePath(new long[] { 0, 0, 100, 0, 50, 1 }));
+		assertTrue(Clipper.inflatePaths(needle, -10000, JoinType.Bevel, EndType.Polygon).isEmpty());
+		assertTrue(Clipper.inflatePaths(needle, -10000, JoinType.Miter, EndType.Polygon, 200, 0).isEmpty());
+		assertTrue(Clipper.inflatePaths(needle, -10000, JoinType.Round, EndType.Polygon, 2, 10000).isEmpty());
+
+		// growing an outer far past the width of its needle-shaped hole must close the
+		// hole
+		Paths64 needleHole = new Paths64(Clipper.makePath(new long[] { -50000, -50000, 50000, -50000, 50000, 50000, -50000, 50000 }),
+				Clipper.makePath(new long[] { 0, -1000, 0, -999, 25, -1000 }));
+		assertEquals(1, Clipper.inflatePaths(needleHole, 10000, JoinType.Bevel, EndType.Polygon).size());
+
+		// an exact reversal is not concave, so it keeps its round cap
+		Paths64 flat = Clipper.inflatePaths(new Paths64(Clipper.makePath(new long[] { 6, 8, 9, 12, 0, 0 })), 10, JoinType.Round, EndType.Polygon);
+		assertEquals(1, flat.size());
+		assertEquals(PointInPolygonResult.IsInside, Clipper.pointInPolygon(new Point64(12, 16), flat.get(0)));
+	}
+
+	@Test
+	void TestOffsetsShrinkingNearlyFlatJoins() {
+		// a circle of radius 25000 with 111 vertices, so each offset tip lies within a
+		// unit of the other offset line
+		Path64 circle = new Path64();
+
+		for (int i = 0; i < 111; ++i) {
+			final double a = 2 * Math.PI * i / 111;
+			circle.add(new Point64(Math.round(156176 + 25000 * Math.cos(a)), Math.round(149930 + 25000 * Math.sin(a))));
+		}
+
+		// rounding left a 1-unit edge beside some corners
+		for (double delta : new double[] { -50, -364 }) {
+			Paths64 solution = Clipper.inflatePaths(new Paths64(circle), delta, JoinType.Miter, EndType.Polygon, 1.2, 0);
+			assertEquals(1, solution.size());
+			Path64 ring = solution.get(0);
+			assertEquals(circle.size(), ring.size());
+
+			for (int j = 0, k = ring.size() - 1; j < ring.size(); k = j++) {
+				assertTrue(Clipper.distanceSqr(ring.get(k), ring.get(j)) >= 100);
+			}
+		}
+	}
+
+	@Test
+	void TestOffsetsArcStepsOutOfRange() {
+		// so tight an arc tolerance on so large a delta needs more arc steps than an
+		// int holds
+		Paths64 square = new Paths64(Clipper.makePath(new long[] { 0, 0, 1000, 0, 1000, 1000, 0, 1000 }));
+		Paths64 point = new Paths64(Clipper.makePath(new long[] { 0, 0 }));
+
+		for (Paths64 paths : Arrays.asList(square, point)) {
+			ClipperOffset co = new ClipperOffset(2.0, 0x1p-26);
+			co.addPaths(paths, JoinType.Round, EndType.Polygon);
+			Paths64 solution = new Paths64();
+			co.execute(0x1p33, solution);
+			assertEquals(ClipperOffset.RANGE_ERROR, co.getErrorCode());
+			assertTrue(solution.isEmpty());
+		}
+	}
+
+	@Test
+	void TestOffsetsSquarePointBeyondInt() {
+		// a point's square can be wider than an int
+		Paths64 solution = Clipper.inflatePaths(new Paths64(Clipper.makePath(new long[] { 0, 0 })), 0x1p33, JoinType.Square, EndType.Polygon);
+		assertEquals(1, solution.size());
+		assertEquals(0x1p68, Clipper.area(solution.get(0)), 4 * Math.ulp(0x1p68));
+	}
+
+	@Test
+	void TestOffsetsDeltaOutOfRange() {
+		Paths64 square = new Paths64(Clipper.makePath(new long[] { 0, 0, 1000, 0, 1000, 1000, 0, 1000 }));
+		Paths64 line = new Paths64(Clipper.makePath(new long[] { 0, 0, 1000, 0 }));
+		Paths64 point = new Paths64(Clipper.makePath(new long[] { 0, 0 }));
+
+		// every delta entry point must report the same range error
+		for (double delta : new double[] { 0x1p61, -0x1p61, Double.POSITIVE_INFINITY, Double.NaN }) {
+			DeltaCallback64 always = (path, pathNorms, currPt, prevPt) -> delta;
+			DeltaCallback64 start = (path, pathNorms, currPt, prevPt) -> currPt != 0 ? 10.0 : delta;
+			DeltaCallback64 end = (path, pathNorms, currPt, prevPt) -> currPt != 0 ? delta : 10.0;
+			assertDeltaRangeError(square, EndType.Polygon, null, delta);
+			assertDeltaRangeError(square, EndType.Polygon, always, delta);
+			assertDeltaRangeError(line, EndType.Butt, start, delta);
+			assertDeltaRangeError(line, EndType.Butt, end, delta);
+			assertDeltaRangeError(point, EndType.Polygon, always, delta);
+		}
+
+		// a delta in range with a large miter limit can still carry points past a long,
+		// or past MAX_COORD on either side
+		long[][] triangles = { { 0, -1, 8, 0, 0, 1 }, { -12, 0, 12, 0, 0, 5 }, { 0, -1, 2, 0, 0, 1 } };
+		double[] miterLimits = { 9, 6, 3 };
+
+		for (int i = 0; i < triangles.length; ++i) {
+			ClipperOffset co = new ClipperOffset(miterLimits[i]);
+			co.addPaths(new Paths64(Clipper.makePath(triangles[i])), JoinType.Miter, EndType.Polygon);
+			Paths64 solution = new Paths64();
+			co.execute(0x1p60, solution);
+			assertEquals(ClipperOffset.RANGE_ERROR, co.getErrorCode());
+			assertTrue(solution.isEmpty());
+		}
+	}
+
+	@Test
+	void TestOffsetsDeltaCallbackStopsAfterError() {
+		// a group is dropped once a delta fails, so neither the rest of its path, its
+		// end cap nor its other paths ask again
+		Paths64 paths = new Paths64(Clipper.makePath(new long[] { 0, 0, 1000, 0, 1000, 1000 }), Clipper.makePath(new long[] { 2000, 0 }));
+		int[] calls = { 0 };
+		ClipperOffset co = new ClipperOffset();
+		co.addPaths(paths, JoinType.Miter, EndType.Butt);
+		Paths64 solution = new Paths64();
+		co.execute((path, pathNorms, currPt, prevPt) -> {
+			++calls[0];
+			return currPt == 1 ? Double.NaN : 10.0;
+		}, solution);
+		assertEquals(ClipperOffset.RANGE_ERROR, co.getErrorCode());
+		assertTrue(solution.isEmpty());
+		assertEquals(2, calls[0]);
+	}
+
+	@Test
+	void TestOffsetsClampToRange() {
+		Paths64 square = new Paths64(Clipper.makePath(new long[] { 0, 0, 1000, 0, 1000, 1000, 0, 1000 }));
+		Paths64 origin = new Paths64(Clipper.makePath(new long[] { 0, 0 }));
+		final long maxDelta = InternalClipper.MAX_COORD64 - 255; // the largest double below 2^61
+
+		// so tight an arc tolerance on so large a delta takes 2^20 steps per circle,
+		// not more than an int holds
+		for (Paths64 paths : Arrays.asList(square, origin)) {
+			Paths64 solution = offsetClamped(paths, JoinType.Round, 0x1p33, 2.0, 0x1p-26, null, 0);
+			double expected = Math.abs(Clipper.area(paths)) + 4 * 1000 * 0x1p33 * (paths.get(0).size() > 1 ? 1 : 0) + Math.PI * 0x1p66;
+			assertEquals(1, solution.size());
+			assertTrue(solution.get(0).size() <= (1 << 20) + 8);
+			assertEquals(1.0, Clipper.area(solution) / expected, 1e-9);
+		}
+
+		// a delta from MAX_COORD up keeps its sign at the largest valid magnitude, and
+		// the points past MAX_COORD saturate
+		for (double delta : new double[] { 0x1p62, Double.POSITIVE_INFINITY }) {
+			assertMaxDeltaBounds(maxDelta, offsetClamped(square, JoinType.Miter, delta, 0));
+			assertMaxDeltaBounds(maxDelta, offsetClamped(square, JoinType.Miter, 0, 2.0, 0, (path, pathNorms, currPt, prevPt) -> delta, 0));
+			assertTrue(offsetClamped(square, JoinType.Miter, -delta, 0).isEmpty());
+		}
+
+		// a flat path grown by a callback keeps only what grew, and what grew past
+		// MAX_COORD saturates first
+		Paths64 line = new Paths64(Clipper.makePath(new long[] { InternalClipper.MAX_COORD64 - 1536, 0, InternalClipper.MAX_COORD64 - 512, 0 }));
+		Paths64 grown = offsetClamped(line, JoinType.Round, 0, 2.0, 0, (path, pathNorms, currPt, prevPt) -> 1024.0, 0);
+		assertFalse(grown.isEmpty());
+		assertEquals(InternalClipper.MAX_COORD64, Clipper.getBounds(grown).right);
+
+		// a NaN delta has no magnitude to clamp
+		assertTrue(offsetClamped(square, JoinType.Miter, Double.NaN, ClipperOffset.RANGE_ERROR).isEmpty());
+
+		// miters past a long and past MAX_COORD saturate on whichever side they leave
+		long[][] triangles = { { 0, -1, 8, 0, 0, 1 }, { -12, 0, 12, 0, 0, 5 }, { 0, -1, 2, 0, 0, 1 } };
+		double[] miterLimits = { 9, 6, 3 };
+		boolean[] left = { false, true, false };
+
+		for (int i = 0; i < triangles.length; ++i) {
+			Rect64 bounds = Clipper
+					.getBounds(offsetClamped(new Paths64(Clipper.makePath(triangles[i])), JoinType.Miter, 0x1p60, miterLimits[i], 0, null, 0));
+			assertEquals(InternalClipper.MAX_COORD64, bounds.right);
+			assertEquals(left[i], bounds.left == InternalClipper.MIN_COORD64);
+		}
+
+		// a circle that fits beside MAX_COORD keeps its shape, though its centre
+		// doesn't fit a double
+		Paths64 atOrigin = offsetClamped(origin, JoinType.Round, 16, 0);
+		Paths64 besideLimit = new Paths64(Clipper.makePath(new long[] { InternalClipper.MAX_COORD64 - 32, 0 }));
+		assertEquals(Clipper.translatePaths(atOrigin, InternalClipper.MAX_COORD64 - 32, 0), offsetClamped(besideLimit, JoinType.Round, 16, 0));
+
+		// a coordinate that needn't saturate is ellipse()'s, so -100 + 10.5 and -100 +
+		// the next double both round to -90
+		for (double radius : new double[] { 10.5, Math.nextUp(10.5) }) {
+			Paths64 atTop = new Paths64(Clipper.makePath(new long[] { -100, InternalClipper.MAX_COORD64 }));
+			assertEquals(-90, Clipper.getBounds(offsetClamped(atTop, JoinType.Round, radius, 0)).right);
+		}
+
+		// a point's circle saturates too, and ellipse()'s own step count for a coarse
+		// arc tolerance takes the same cap
+		Paths64 point = new Paths64(Clipper.makePath(new long[] { 1000, 0 }));
+		assertEquals(InternalClipper.MAX_COORD64, Clipper.getBounds(offsetClamped(point, JoinType.Round, 0x1p62, 0)).right);
+		Paths64 circle = offsetClamped(origin, JoinType.Round, 0x1p60, 2.0, 0x1p60, null, 0);
+		assertEquals(1, circle.size());
+		assertTrue(circle.get(0).size() <= 1 << 20);
+		assertEquals(1.0, Clipper.area(circle) / (Math.PI * 0x1p120), 1e-9);
+	}
+
+	@Test
+	void TestOffsetsInputOutOfRange() {
+		// clamping saturates input beyond MAX_COORD to the limit, so this is the result
+		// to expect from it
+		Paths64 limit = new Paths64(Clipper.makePath(new long[] { InternalClipper.MAX_COORD64, 0 }));
+		Paths64 expected = offsetClamped(limit, JoinType.Round, 16, 0);
+		assertFalse(expected.isEmpty());
+
+		ClipperOffset co = new ClipperOffset();
+		co.addPaths(new Paths64(Clipper.makePath(new long[] { InternalClipper.MAX_COORD64 + 1000, 0 })), JoinType.Round, EndType.Polygon);
+		Paths64 solution = new Paths64();
+
+		// input beyond MAX_COORD fails, even a point that a negative delta leaves out
+		co.execute(-16, solution);
+		assertTrue(solution.isEmpty());
+		assertEquals(ClipperOffset.RANGE_ERROR, co.getErrorCode());
+
+		// execute() decides, so clamping set after addPaths() applies, and clearing it
+		// fails again
+		co.setClampToRange(true);
+		co.execute(16, solution);
+		assertEquals(expected, solution);
+		assertEquals(0, co.getErrorCode());
+		co.setClampToRange(false);
+		co.execute(16, solution);
+		assertTrue(solution.isEmpty());
+		assertEquals(ClipperOffset.RANGE_ERROR, co.getErrorCode());
+	}
+
+	@Test
+	void TestOffsetsEllipseStepsOutOfRange() {
+		// at half a unit of accuracy, a circle of radius 2^60 needs 3.4e9 steps
+		assertTrue(Clipper.ellipse(new Point64(0, 0), 0x1p60).isEmpty());
+		assertTrue(Clipper.ellipse(new PointD(0, 0), Double.POSITIVE_INFINITY, 0, 4).isEmpty());
+
+		// an integral ellipse's points must fit its type and the coordinate range, and
+		// a tiny one must not divide by zero
+		assertTrue(Clipper.ellipse(new Point64(1023, 0), 0x1.fffffffffffffp62, 1.0, 4).isEmpty());
+		assertTrue(Clipper.ellipse(new Point64(0, 0), 0x1p61, 1.0, 4).isEmpty());
+		assertEquals(4, Clipper.ellipse(new Point64(0, 0), 0x1p61 - 256, 1.0, 4).size());
+		assertTrue(Clipper.ellipse(new Point64(0, 0), 1.0, 0x1p61, 4).isEmpty());
+		assertEquals(1, Clipper.ellipse(new PointD(0, 0), 0.0625).size());
+
+		// an arc tolerance as coarse as the delta leaves a point's circle to ellipse(),
+		// and the offset reports its failure
+		ClipperOffset co = new ClipperOffset(2.0, 0x1p60);
+		co.addPaths(new Paths64(Clipper.makePath(new long[] { 0, 0 })), JoinType.Round, EndType.Polygon);
+		Paths64 solution = new Paths64();
+		co.execute(0x1p60, solution);
+		assertEquals(ClipperOffset.RANGE_ERROR, co.getErrorCode());
+		assertTrue(solution.isEmpty());
+	}
+
+	private static Paths64 offsetRound(Paths64 paths, double delta, boolean nonNegativeInput) {
+		return offsetRound(paths, delta, nonNegativeInput, 0);
+	}
+
+	private static Paths64 offsetRound(Paths64 paths, double delta, boolean nonNegativeInput, double arcTolerance) {
+		ClipperOffset co = new ClipperOffset(2.0, arcTolerance);
+		co.setNonNegativeInput(nonNegativeInput);
+		co.addPaths(paths, JoinType.Round, EndType.Polygon);
+		Paths64 solution = new Paths64();
+		co.execute(delta, solution);
+		return solution;
+	}
+
+	private static void assertDeltaRangeError(Paths64 paths, EndType endType, DeltaCallback64 callback, double delta) {
+		ClipperOffset co = new ClipperOffset();
+		co.addPaths(paths, JoinType.Miter, endType);
+		Paths64 solution = new Paths64();
+		if (callback != null) {
+			co.execute(callback, solution);
+		} else {
+			co.execute(delta, solution);
+		}
+		assertEquals(ClipperOffset.RANGE_ERROR, co.getErrorCode());
+		assertTrue(solution.isEmpty());
+	}
+
+	private static Paths64 offsetClamped(Paths64 paths, JoinType joinType, double delta, int expectedError) {
+		return offsetClamped(paths, joinType, delta, 2.0, 0, null, expectedError);
+	}
+
+	private static Paths64 offsetClamped(Paths64 paths, JoinType joinType, double delta, double miterLimit, double arcTolerance, DeltaCallback64 callback,
+			int expectedError) {
+		ClipperOffset co = new ClipperOffset(miterLimit, arcTolerance);
+		assertFalse(co.getClampToRange());
+		co.setClampToRange(true);
+		co.addPaths(paths, joinType, EndType.Polygon);
+		Paths64 solution = new Paths64();
+		if (callback != null) {
+			co.execute(callback, solution);
+		} else {
+			co.execute(delta, solution);
+		}
+		assertEquals(expectedError, co.getErrorCode());
+		return solution;
+	}
+
+	private static void assertMaxDeltaBounds(long maxDelta, Paths64 solution) {
+		Rect64 bounds = Clipper.getBounds(solution);
+		assertEquals(-maxDelta, bounds.left);
+		assertEquals(-maxDelta, bounds.top);
+		assertEquals(InternalClipper.MAX_COORD64, bounds.right);
+		assertEquals(InternalClipper.MAX_COORD64, bounds.bottom);
 	}
 
 	private static Point64 midPoint(Point64 p1, Point64 p2) {

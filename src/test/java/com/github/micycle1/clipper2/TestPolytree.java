@@ -327,4 +327,142 @@ class TestPolytree {
 		assertTrue(solution.getCount() >= 0);
 	}
 
+	@Test
+	void TestPolytreeUnion4() { // #15
+		// t's long edge runs within half a unit inside q's, so two of t's vertices test
+		// inside q though the third is far out. t and q must stay siblings when other
+		// rings change the sweep owner chain
+		Path64 t = Clipper.makePath(new long[] { 4748932818L, -23578113538L, -3129393671L, -35034508648L, 1654977405L, -36206664564L });
+		Path64 q = Clipper.makePath(new long[] { -37415879889L, 51928432191L, -147238353879L, -107771683778L, -83358307491L, -151700673374L, 26464166499L,
+				7999442595L });
+		// two bars on the left that the sweep chains q's nesting through
+		Path64 bar1 = box(-200000000000L, -160000000000L, -199999999990L, -107771683778L);
+		Path64 bar2 = box(-300000000000L, -170000000000L, -299999999990L, -107771683778L);
+		// the same second bar reaching down to q's lowest point, so it is placed before
+		// q
+		Path64 longBar2 = box(-300000000000L, -170000000000L, -299999999990L, 51928432191L);
+		// a frame whose hole holds everything else
+		Path64 frame = box(-500000000000L, -500000000000L, 500000000000L, 500000000000L);
+		Path64 frameHole = box(-400000000000L, 400000000000L, 400000000000L, -400000000000L);
+		// a small box between t and q when t closes
+		Path64 gapBox = box(0, -36206664570L, 16, -36206664560L);
+		// a square beyond 2^44 that shares no scanline with t and q
+		Path64 far = box(0, 1L << 45, 16, (1L << 45) + 16);
+		// two legs left of q that join above it, after q closes against the right leg
+		Path64 fork = Clipper.makePath(new long[] { -1000000000000L, -200000000000L, -999999999904L, -200000000000L, -999999999904L, 200000000000L,
+				-999999999936L, 200000000000L, -999999999936L, -175000000000L, -999999999968L, -175000000000L, -999999999968L, 200000000000L, -1000000000000L,
+				200000000000L });
+
+		assertUnionedAsSiblings(new Paths64(t), q, false, 2);
+		assertUnionedAsSiblings(new Paths64(t, bar1, bar2), q, false, 4);
+		assertUnionedAsSiblings(new Paths64(t, bar1, bar2, frame, frameHole), q, true, 4);
+		assertUnionedAsSiblings(new Paths64(t, bar1, longBar2, frame, frameHole), q, true, 4);
+		assertUnionedAsSiblings(new Paths64(t, gapBox), q, false, 3);
+		assertUnionedAsSiblings(new Paths64(t, far), q, false, 3);
+		assertUnionedAsSiblings(new Paths64(t, fork), q, false, 3);
+	}
+
+	private static Path64 box(long left, long top, long right, long bottom) {
+		return Clipper.makePath(new long[] { left, top, right, top, right, bottom, left, bottom });
+	}
+
+	/**
+	 * Asserts that the union has <code>count</code> childless siblings, either at
+	 * the top level or (when framed) in the hole of a single outer.
+	 */
+	private static void assertUnionedAsSiblings(Paths64 subject, Path64 clip, boolean framed, int count) {
+		Clipper64 clipper = new Clipper64();
+		clipper.addSubject(subject);
+		clipper.addClip(clip);
+		PolyTree64 solution = new PolyTree64();
+		clipper.execute(ClipType.Union, FillRule.NonZero, solution);
+
+		PolyPath64 rings = solution;
+		if (framed) {
+			assertEquals(1, solution.getCount());
+			assertEquals(1, solution.get(0).getCount());
+			rings = solution.get(0).get(0);
+		}
+
+		assertEquals(count, rings.getCount());
+		for (int i = 0; i < rings.getCount(); ++i) {
+			assertEquals(0, rings.get(i).getCount());
+		}
+	}
+
+	@Test
+	void TestPolytreeHoles11() {
+		// the last subject ring lies beside the first output ring, but its first two
+		// vertices test inside it, so it was nested there as a hole
+		Paths64 subject = new Paths64();
+		subject.add(Clipper.makePath(new long[] { 145, 49, -84, -41, 55, 28 }));
+		subject.add(Clipper.makePath(new long[] { 0, 0, -7, -2, -91, -44, -73, -31 }));
+		subject.add(Clipper.makePath(new long[] { 245, 79, 16, -12, 154, 58 }));
+		subject.add(Clipper.makePath(new long[] { 99, 30, 93, 27, 7, -16, 26, -1 }));
+		Paths64 clip = new Paths64();
+		clip.add(Clipper.makePath(new long[] { 3, -1, -37, 0, -87, -49 }));
+		clip.add(Clipper.makePath(new long[] { 100, 29, 61, 29, 12, -19 }));
+
+		Clipper64 clipper = new Clipper64();
+		clipper.setPreserveCollinear(true);
+		clipper.addSubject(subject);
+		clipper.addClip(clip);
+		PolyTree64 solution = new PolyTree64();
+		clipper.execute(ClipType.Difference, FillRule.Negative, solution);
+
+		assertEquals(3, solution.getCount());
+		for (int i = 0; i < solution.getCount(); ++i) {
+			assertEquals(0, solution.get(i).getCount());
+		}
+	}
+
+	@Test
+	void TestPolytreeHoles12() {
+		// a spike split off the hole and then discarded used to lead the small island
+		// past the hole to the outer ring
+		Paths64 subject = new Paths64();
+		subject.add(Clipper.makePath(new long[] { 4661987, -3338246, -5139091, 7063548, 1881207, 4751949 }));
+		subject.add(Clipper.makePath(new long[] { -1632099, 3341729, -1632028, 3340963, -1632028, 3340964, -1632100, 3341728 }));
+		subject.add(Clipper.makePath(new long[] { 114, 24, -944, -209, 112, 26 }));
+		subject.add(Clipper.makePath(new long[] { -457, 3365, -207, 2965, -707, 2965 }));
+		Paths64 clip = new Paths64();
+		clip.add(Clipper.makePath(new long[] { -9273705, 308667, -1632049, 3341562, -1853707, -1171336, 3483452, -2087477, 4051333, -2690164 }));
+
+		Clipper64 clipper = new Clipper64();
+		clipper.addSubject(subject);
+		clipper.addClip(clip);
+		PolyTree64 solution = new PolyTree64();
+		clipper.execute(ClipType.Union, FillRule.Negative, solution);
+
+		PolyPath64 deepest = solution;
+		boolean deeper = true;
+		while (deeper) {
+			deeper = false;
+			for (PolyPathBase p : deepest) {
+				PolyPath64 child = (PolyPath64) p;
+				if (Clipper.pointInPolygon(new Point64(2, 1), child.getPolygon()) == PointInPolygonResult.IsInside) {
+					deepest = child;
+					deeper = true;
+					break;
+				}
+			}
+		}
+
+		assertEquals(3, deepest.getLevel());
+	}
+
+	@Test
+	void TestPolyTreeCyclicSplits() {
+		// emptied OutRecs whose splits form a cycle used to recurse forever in
+		// checkSplitOwner
+		Paths64 clip = new Paths64();
+		clip.add(Clipper.makePath(new long[] { 3, 0, 3, 5, 0, 3, 5, 3, 0, 5, 5, 3, 0, 3, 0, 0, 0, 3, 5, 3, 0, 0, 3, 3, 2, 3 }));
+		Clipper64 clipper = new Clipper64();
+		clipper.setPreserveCollinear(false);
+		clipper.addClip(clip);
+		PolyTree64 solution = new PolyTree64();
+		Paths64 openPaths = new Paths64();
+		assertTrue(clipper.execute(ClipType.Xor, FillRule.EvenOdd, solution, openPaths));
+	}
+
 }

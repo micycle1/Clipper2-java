@@ -1,7 +1,7 @@
 [![](https://jitpack.io/v/micycle1/Clipper2-java.svg)](https://jitpack.io/#micycle1/Clipper2-java)
 
 # Clipper2-java
-A Java port of _[Clipper2](https://github.com/AngusJohnson/Clipper2)_, an open source freeware library that performs robust 2D line and polygon clipping, and offsetting.
+A Java port of _[Clipper2](https://github.com/PolyClipping/Clipper2)_, an open source freeware library that performs robust 2D line and polygon clipping, and offsetting.
 
 ## What is Clipper2-java?
 
@@ -17,7 +17,7 @@ Clipper2-java is a fast planar geometry library for:
 
 ### Overview
 
-The interface of *Clipper2-java* aims to match the original C# version closely.
+The behaviour of *Clipper2-java* follows version 3.0 of Clipper2, which is C++ only. Its interface still aims to match the C# version that Clipper2 shipped up to version 2.0.1.
 
 For simple use cases, the static methods in `Clipper` class are sufficient.
 

@@ -25,7 +25,11 @@ public abstract class PolyPathBase implements Iterable<PolyPathBase> {
 		return new NodeIterator(children);
 	}
 
-	private int getLevel() {
+	/**
+	 * Indicates the depth of nesting, where the tree's root is at level 0 and
+	 * top-level polygons are at level 1.
+	 */
+	public final int getLevel() {
 		int result = 0;
 		@Nullable
 		PolyPathBase pp = parent;

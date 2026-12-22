@@ -3,11 +3,13 @@ package com.github.micycle1.clipper2.engine;
 import com.github.micycle1.clipper2.Clipper;
 import com.github.micycle1.clipper2.core.ClipType;
 import com.github.micycle1.clipper2.core.FillRule;
+import com.github.micycle1.clipper2.core.InternalClipper;
 import com.github.micycle1.clipper2.core.Path64;
 import com.github.micycle1.clipper2.core.PathD;
 import com.github.micycle1.clipper2.core.PathType;
 import com.github.micycle1.clipper2.core.Paths64;
 import com.github.micycle1.clipper2.core.PathsD;
+import com.github.micycle1.clipper2.core.PointD;
 
 /**
  * The ClipperD class performs boolean 'clipping'. This class is very similar to
@@ -58,9 +60,25 @@ public class ClipperD extends ClipperBase {
 	 * @param path the path to add
 	 * @param polytype the role the path will play in the clipping operation
 	 * @param isOpen {@code true} when the path should be treated as open
+	 * @throws IllegalArgumentException when a scaled coordinate exceeds the
+	 *         permitted range (&plusmn;2<sup>61</sup>)
 	 */
 	public void addPath(PathD path, PathType polytype, boolean isOpen) {
+		checkRange(path);
 		super.addPath(Clipper.scalePath64(path, scale), polytype, isOpen);
+	}
+
+	/**
+	 * Coordinates that don't fit the engine's integers would otherwise saturate, and
+	 * give a wrong solution without any error.
+	 */
+	private void checkRange(PathD path) {
+		for (PointD pt : path) {
+			final double x = pt.x * scale, y = pt.y * scale;
+			if (x < InternalClipper.MIN_COORD || x > InternalClipper.MAX_COORD || y < InternalClipper.MIN_COORD || y > InternalClipper.MAX_COORD) {
+				throw new IllegalArgumentException("Values exceed permitted range");
+			}
+		}
 	}
 
 	/**
@@ -79,8 +97,13 @@ public class ClipperD extends ClipperBase {
 	 * @param paths the paths to add
 	 * @param polytype the role the paths will play in the clipping operation
 	 * @param isOpen {@code true} when the paths should be treated as open
+	 * @throws IllegalArgumentException when a scaled coordinate exceeds the
+	 *         permitted range (&plusmn;2<sup>61</sup>)
 	 */
 	public void addPaths(PathsD paths, PathType polytype, boolean isOpen) {
+		for (PathD path : paths) {
+			checkRange(path);
+		}
 		super.addPaths(Clipper.scalePaths64(paths, scale), polytype, isOpen);
 	}
 
@@ -151,18 +174,18 @@ public class ClipperD extends ClipperBase {
 	public boolean execute(ClipType clipType, FillRule fillRule, PathsD solutionClosed, PathsD solutionOpen) {
 		Paths64 solClosed64 = new Paths64(), solOpen64 = new Paths64();
 
-		boolean success = true;
 		solutionClosed.clear();
 		solutionOpen.clear();
 		try {
-			ExecuteInternal(clipType, fillRule);
-			BuildPaths(solClosed64, solOpen64);
+			if (ExecuteInternal(clipType, fillRule, false)) {
+				BuildPaths(solClosed64, solOpen64);
+			}
 		} catch (Exception e) {
-			success = false;
+			succeeded = false;
+		} finally {
+			ClearSolutionOnly();
 		}
-
-		ClearSolutionOnly();
-		if (!success) {
+		if (!succeeded) {
 			return false;
 		}
 
@@ -205,17 +228,17 @@ public class ClipperD extends ClipperBase {
 		polytree.clear();
 		polytree.setScale(invScale);
 		openPaths.clear();
-		usingPolytree = true;
 		Paths64 oPaths = new Paths64();
-		boolean success = true;
 		try {
-			ExecuteInternal(clipType, fillRule);
-			BuildTree(polytree, oPaths);
+			if (ExecuteInternal(clipType, fillRule, true)) {
+				BuildTree(polytree, oPaths);
+			}
 		} catch (Exception e) {
-			success = false;
+			succeeded = false;
+		} finally {
+			ClearSolutionOnly();
 		}
-		ClearSolutionOnly();
-		if (!success) {
+		if (!succeeded) {
 			return false;
 		}
 		if (oPaths.isEmpty()) {

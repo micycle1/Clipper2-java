@@ -13,9 +13,9 @@ import com.github.micycle1.clipper2.core.Path64;
 import com.github.micycle1.clipper2.core.Paths64;
 import com.github.micycle1.clipper2.core.Point64;
 
-class ClipperFileIO {
+public class ClipperFileIO {
 
-	static class TestCase {
+	public static class TestCase {
 		private final String caption;
 		private final ClipType clipType;
 		private final FillRule fillRule;
@@ -82,7 +82,7 @@ class ClipperFileIO {
 		}
 	}
 
-	static List<TestCase> loadTestCases(String testFileName) throws IOException {
+	public static List<TestCase> loadTestCases(String testFileName) throws IOException {
 		List<String> lines = Files.readAllLines(Paths.get(String.format("src/test/resources/%s", testFileName)));
 		lines = new ArrayList<>(lines);
 		lines.add("");
@@ -124,8 +124,10 @@ class ClipperFileIO {
 					ct = ClipType.Union;
 				} else if (s.indexOf("DIFFERENCE") > 0) {
 					ct = ClipType.Difference;
-				} else {
+				} else if (s.indexOf("XOR") > 0) {
 					ct = ClipType.Xor;
+				} else {
+					ct = ClipType.NoClip; // e.g. OFFSET
 				}
 				continue;
 			}

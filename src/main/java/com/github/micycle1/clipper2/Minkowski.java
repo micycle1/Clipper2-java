@@ -46,6 +46,9 @@ public final class Minkowski {
 	private static Paths64 MinkowskiInternal(Path64 pattern, Path64 path, boolean isSum, boolean isClosed) {
 		int delta = isClosed ? 0 : 1;
 		int patLen = pattern.size(), pathLen = path.size();
+		if (patLen == 0 || pathLen == 0) {
+			return new Paths64();
+		}
 		Paths64 tmp = new Paths64(pathLen);
 
 		for (Point64 pathPt : path) {

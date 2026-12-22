@@ -6,6 +6,10 @@ public final class InternalClipper {
 
 	public static final double MAX_COORD = Long.MAX_VALUE >> 2;
 	public static final double MIN_COORD = -MAX_COORD;
+	/** The largest valid coordinate, exactly (as a double, it rounds up to 2^61) */
+	public static final long MAX_COORD64 = Long.MAX_VALUE >> 2;
+	/** The smallest valid coordinate, exactly */
+	public static final long MIN_COORD64 = -MAX_COORD64;
 	private static final long Invalid64 = Long.MAX_VALUE;
 
 	private static final double FLOATING_POINT_TOLERANCE = 1E-12;
@@ -50,29 +54,19 @@ public final class InternalClipper {
 		return ((double) (pt2.x - pt1.x) * (pt3.y - pt2.y) - (double) (pt2.y - pt1.y) * (pt3.x - pt2.x));
 	}
 
+	/**
+	 * Returns the exact sign (1, 0 or -1) of the cross product of the vectors
+	 * pt1->pt2 and pt2->pt3.
+	 */
 	public static int crossProductSign(Point64 pt1, Point64 pt2, Point64 pt3) {
-		long a = pt2.x - pt1.x;
-		long b = pt3.y - pt2.y;
-		long c = pt2.y - pt1.y;
-		long d = pt3.x - pt2.x;
-		UInt128Struct ab = multiplyUInt64(Math.abs(a), Math.abs(b));
-		UInt128Struct cd = multiplyUInt64(Math.abs(c), Math.abs(d));
-		int signAB = triSign(a) * triSign(b);
-		int signCD = triSign(c) * triSign(d);
+		return compareProducts(pt2.x - pt1.x, pt3.y - pt2.y, pt2.y - pt1.y, pt3.x - pt2.x);
+	}
 
-		if (signAB == signCD) {
-			int result;
-			if (ab.hi64 == cd.hi64) {
-				if (ab.lo64 == cd.lo64) {
-					return 0;
-				}
-				result = Long.compareUnsigned(ab.lo64, cd.lo64);
-			} else {
-				result = Long.compareUnsigned(ab.hi64, cd.hi64);
-			}
-			return signAB > 0 ? result : -result;
-		}
-		return signAB > signCD ? 1 : -1;
+	/**
+	 * @see #crossProductSign(Point64, Point64, Point64)
+	 */
+	public static int crossProductSign(long x1, long y1, long x2, long y2, long x3, long y3) {
+		return compareProducts(x2 - x1, y3 - y2, y2 - y1, x3 - x2);
 	}
 
 	public static double dotProduct(Point64 pt1, Point64 pt2, Point64 pt3) {
@@ -95,7 +89,22 @@ public final class InternalClipper {
 		return round(val);
 	}
 
-	public static boolean getLineIntersectPt(Point64 ln1a, Point64 ln1b, Point64 ln2a, Point64 ln2b, /* out */ Point64 ip) {
+	/**
+	 * Finds the intersection of the lines through two segments. A <code>true</code>
+	 * result is non-parallel. The intersection point is also constrained to the
+	 * first segment, though it may still lie outside the second.
+	 */
+	public static boolean getLineIntersectPt(Point64 seg1a, Point64 seg1b, Point64 seg2a, Point64 seg2b, /* out */ Point64 ip) {
+		// segments are evaluated from their bottom end, as the sweep does, so that a
+		// shared edge rounds to the same point whichever way round it is given
+		final boolean rev1 = seg1b.y > seg1a.y || (seg1b.y == seg1a.y && seg1b.x < seg1a.x);
+		final boolean rev2 = seg2b.y > seg2a.y || (seg2b.y == seg2a.y && seg2b.x < seg2a.x);
+		final Point64 ln1a = rev1 ? seg1b : seg1a;
+		final Point64 ln1b = rev1 ? seg1a : seg1b;
+		final Point64 ln2a = rev2 ? seg2b : seg2a;
+		final Point64 ln2b = rev2 ? seg2a : seg2b;
+
+		// https://en.wikipedia.org/wiki/Line%E2%80%93line_intersection
 		double dy1 = (ln1b.y - ln1a.y);
 		double dx1 = (ln1b.x - ln1a.x);
 		double dy2 = (ln2b.y - ln2a.y);
@@ -120,9 +129,11 @@ public final class InternalClipper {
 			ip.x = ln1b.x;
 			ip.y = ln1b.y;
 		} else {
-			// avoid using constructor (and rounding too) as they affect performance //664
-			ip.x = (long) (ln1a.x + t * dx1);
-			ip.y = (long) (ln1a.y + t * dy1);
+			// rounding rather than truncating toward zero keeps 'ip' within half a unit,
+			// and rounding the absolute value resolves an exact tie the same way for any
+			// segment
+			ip.x = (long) Math.rint(ln1a.x + t * dx1);
+			ip.y = (long) Math.rint(ln1a.y + t * dy1);
 		}
 
 		// Intersection found (even if clamped to endpoints)
@@ -236,7 +247,23 @@ public final class InternalClipper {
 		} else if (q > 1) {
 			q = 1;
 		}
-		return new Point64(seg1.x + Math.rint(q * dx), seg1.y + Math.rint(q * dy));
+		// nb: sum as integers, since a double can't hold every large coordinate
+		return new Point64(seg1.x + (long) Math.rint(q * dx), seg1.y + (long) Math.rint(q * dy));
+	}
+
+	public static PointD getClosestPtOnSegment(PointD offPt, PointD seg1, PointD seg2) {
+		if (seg1.x == seg2.x && seg1.y == seg2.y) {
+			return seg1;
+		}
+		double dx = (seg2.x - seg1.x);
+		double dy = (seg2.y - seg1.y);
+		double q = ((offPt.x - seg1.x) * dx + (offPt.y - seg1.y) * dy) / ((dx * dx) + (dy * dy));
+		if (q < 0) {
+			q = 0;
+		} else if (q > 1) {
+			q = 1;
+		}
+		return new PointD(seg1.x + q * dx, seg1.y + q * dy);
 	}
 
 	public static PointInPolygonResult pointInPolygon(Point64 pt, Path64 polygon) {
@@ -346,62 +373,44 @@ public final class InternalClipper {
 	}
 
 	/**
-	 * Holds the low‐ and high‐64 bits of a 128‐bit unsigned product.
+	 * Returns the high 64 bits of the signed 128-bit product <code>a * b</code>.
+	 * (The low 64 bits are simply <code>a * b</code>.) This is equivalent to
+	 * <code>Math.multiplyHigh()</code>, which requires Java 9.
 	 */
-	private static class UInt128Struct {
-		public final long lo64;
-		public final long hi64;
-
-		public UInt128Struct(long lo64, long hi64) {
-			this.lo64 = lo64;
-			this.hi64 = hi64;
-		}
-	}
-
-	/**
-	 * Multiply two unsigned 64‐bit quantities (given in signed longs) and return
-	 * the full 128‐bit result as hi/lo.
-	 */
-	private static UInt128Struct multiplyUInt64(long a, long b) {
-		// mask to extract low 32 bits
+	public static long multiplyHigh(long a, long b) {
 		final long MASK_32 = 0xFFFFFFFFL;
-		long aLow = a & MASK_32;
-		long aHigh = a >>> 32;
-		long bLow = b & MASK_32;
-		long bHigh = b >>> 32;
+		final long aLow = a & MASK_32;
+		final long aHigh = a >> 32;
+		final long bLow = b & MASK_32;
+		final long bHigh = b >> 32;
 
-		long x1 = aLow * bLow;
-		long x2 = aHigh * bLow + (x1 >>> 32);
-		long x3 = aLow * bHigh + (x2 & MASK_32);
+		final long x1 = aLow * bLow;
+		final long x2 = aHigh * bLow + (x1 >>> 32);
+		final long x3 = aLow * bHigh + (x2 & MASK_32);
 
-		long lo64 = ((x3 & MASK_32) << 32) | (x1 & MASK_32);
-		long hi64 = aHigh * bHigh + (x2 >>> 32) + (x3 >>> 32);
-
-		return new UInt128Struct(lo64, hi64);
+		return aHigh * bHigh + (x2 >> 32) + (x3 >> 32);
 	}
 
 	/**
-	 * Returns true iff a*b == c*d (as 128‐bit signed products). We compare both
-	 * magnitude (via unsigned 128‐bit) and sign.
+	 * Compares two products exactly (as signed 128-bit values).
+	 *
+	 * @return 1, 0 or -1 as <code>a * b</code> is greater than, equal to or less
+	 *         than <code>c * d</code>
+	 */
+	public static int compareProducts(long a, long b, long c, long d) {
+		final long abHigh = multiplyHigh(a, b);
+		final long cdHigh = multiplyHigh(c, d);
+		if (abHigh != cdHigh) {
+			return abHigh > cdHigh ? 1 : -1;
+		}
+		return Long.compareUnsigned(a * b, c * d);
+	}
+
+	/**
+	 * Returns true if (and only if) a * b == c * d.
 	 */
 	private static boolean productsAreEqual(long a, long b, long c, long d) {
-		// unsigned absolute values; note: -Long.MIN_VALUE == Long.MIN_VALUE
-		long absA = a < 0 ? -a : a;
-		long absB = b < 0 ? -b : b;
-		long absC = c < 0 ? -c : c;
-		long absD = d < 0 ? -d : d;
-
-		UInt128Struct p1 = multiplyUInt64(absA, absB);
-		UInt128Struct p2 = multiplyUInt64(absC, absD);
-
-		int signAB = triSign(a) * triSign(b);
-		int signCD = triSign(c) * triSign(d);
-
-		return p1.lo64 == p2.lo64 && p1.hi64 == p2.hi64 && signAB == signCD;
-	}
-
-	private static int triSign(long x) {
-		return x < 0 ? -1 : (x > 0 ? 1 : 0);
+		return a * b == c * d && multiplyHigh(a, b) == multiplyHigh(c, d);
 	}
 
 	public static Rect64 getBounds(Path64 path) {
@@ -447,9 +456,12 @@ public final class InternalClipper {
 				break;
 			}
 		}
-		// path1 is still equivocal, so test its midpoint
+		if (pip != PointInPolygonResult.IsInside) {
+			return false;
+		}
+		// result is likely true but check midpoint
 		Point64 mp = getBounds(path1).midPoint();
-		return pointInPolygon(mp, path2) != PointInPolygonResult.IsOutside;
+		return pointInPolygon(mp, path2) == PointInPolygonResult.IsInside;
 	}
 
 }
