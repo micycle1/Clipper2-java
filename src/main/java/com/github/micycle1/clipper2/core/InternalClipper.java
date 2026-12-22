@@ -191,26 +191,14 @@ public final class InternalClipper {
 		}
 
 		if (inclusive) {
-			double t = ((seg1a.x - seg2a.x) * dy2 - (seg1a.y - seg2a.y) * dx2);
-			if (t == 0) {
-				return true;
+			// nb: a zero t (or u) only places an end point on the other segment's infinite
+			// line, so both must be in range (upstream returns true early here)
+			final double t = ((seg1a.x - seg2a.x) * dy2 - (seg1a.y - seg2a.y) * dx2);
+			final double u = ((seg1a.x - seg2a.x) * dy1 - (seg1a.y - seg2a.y) * dx1);
+			if (cp > 0) {
+				return t >= 0 && t <= cp && u >= 0 && u <= cp;
 			}
-			if (t > 0) {
-				if (cp < 0 || t > cp) {
-					return false;
-				}
-			} else if (cp > 0 || t < cp) {
-				return false;
-			}
-
-			t = ((seg1a.x - seg2a.x) * dy1 - (seg1a.y - seg2a.y) * dx1);
-			if (t == 0) {
-				return true;
-			}
-			if (t > 0) {
-				return (cp > 0 && t <= cp);
-			}
-			return (cp < 0 && t >= cp);
+			return t <= 0 && t >= cp && u <= 0 && u >= cp;
 		}
 
 		double t = ((seg1a.x - seg2a.x) * dy2 - (seg1a.y - seg2a.y) * dx2);

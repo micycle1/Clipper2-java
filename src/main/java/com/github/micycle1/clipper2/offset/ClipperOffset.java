@@ -126,7 +126,6 @@ public class ClipperOffset {
 	private double stepCos;
 	private JoinType joinType;
 	private double arcTolerance;
-	private boolean mergeGroups;
 	private double miterLimit;
 	private boolean preserveCollinear;
 	private boolean reverseSolution;
@@ -216,7 +215,6 @@ public class ClipperOffset {
 	public ClipperOffset(double miterLimit, double arcTolerance, boolean preserveCollinear, boolean reverseSolution) {
 		setMiterLimit(miterLimit);
 		setArcTolerance(arcTolerance);
-		setMergeGroups(true);
 		setPreserveCollinear(preserveCollinear);
 		setReverseSolution(reverseSolution);
 	}
@@ -384,14 +382,6 @@ public class ClipperOffset {
 
 	public final void setArcTolerance(double value) {
 		arcTolerance = value;
-	}
-
-	public final boolean getMergeGroups() {
-		return mergeGroups;
-	}
-
-	public final void setMergeGroups(boolean value) {
-		mergeGroups = value;
 	}
 
 	public final double getMiterLimit() {

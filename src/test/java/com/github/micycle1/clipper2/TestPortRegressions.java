@@ -1,6 +1,8 @@
 package com.github.micycle1.clipper2;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -11,6 +13,7 @@ import org.junit.jupiter.api.Test;
 
 import com.github.micycle1.clipper2.core.ClipType;
 import com.github.micycle1.clipper2.core.FillRule;
+import com.github.micycle1.clipper2.core.InternalClipper;
 import com.github.micycle1.clipper2.core.Path64;
 import com.github.micycle1.clipper2.core.PathD;
 import com.github.micycle1.clipper2.core.Paths64;
@@ -149,6 +152,46 @@ class TestPortRegressions {
 		double area1 = Clipper.area(Clipper.inflatePaths(new Paths64(a, b), 10, JoinType.Miter, EndType.Polygon));
 		double area2 = Clipper.area(Clipper.inflatePaths(new Paths64(b, a), 10, JoinType.Miter, EndType.Polygon));
 		assertEquals(area1, area2);
+	}
+
+	private static void assertSegsIntersect(boolean expected, boolean inclusive, Point64 a, Point64 b, Point64 c, Point64 d) {
+		// neither the order nor the direction of the segments should matter
+		Point64[][] segs1 = { { a, b }, { b, a } }, segs2 = { { c, d }, { d, c } };
+		for (Point64[] s1 : segs1) {
+			for (Point64[] s2 : segs2) {
+				assertEquals(expected, InternalClipper.segsIntersect(s1[0], s1[1], s2[0], s2[1], inclusive));
+				assertEquals(expected, InternalClipper.segsIntersect(s2[0], s2[1], s1[0], s1[1], inclusive));
+			}
+		}
+	}
+
+	@Test
+	void testInclusiveSegsIntersect() {
+		Point64 a = new Point64(0, 0), b = new Point64(10, 0);
+		// disjoint, though one segment's line passes through an end of the other
+		assertSegsIntersect(false, true, a, b, new Point64(0, 20), new Point64(0, 30));
+		// touching at a shared end point, and at an end point within the other segment
+		assertSegsIntersect(true, true, a, b, b, new Point64(10, 10));
+		assertSegsIntersect(false, false, a, b, b, new Point64(10, 10));
+		assertSegsIntersect(true, true, a, b, new Point64(5, 0), new Point64(5, 10));
+		// crossing
+		assertSegsIntersect(true, true, a, b, new Point64(5, -5), new Point64(5, 5));
+	}
+
+	@Test
+	void testPointDEqualityIsExact() {
+		PointD a = new PointD(0.0, 1.0), near = new PointD(5e-13, 1.0);
+		assertNotEquals(a, near);
+		assertTrue(PointD.opEquals(a, near));
+		assertFalse(PointD.opNotEquals(a, near));
+
+		PointD negativeZero = new PointD(-0.0, 1.0);
+		assertEquals(a, negativeZero);
+		assertEquals(a.hashCode(), negativeZero.hashCode());
+
+		PointD nan = new PointD(Double.NaN, 1.0);
+		assertEquals(nan, nan.clone());
+		assertEquals(nan.hashCode(), nan.clone().hashCode());
 	}
 
 }

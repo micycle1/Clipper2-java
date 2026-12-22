@@ -52,6 +52,10 @@ public final class PointD {
 		return String.format("(%1$f,%2$f) ", x, y);
 	}
 
+	/**
+	 * Returns true when the points are equal to within a tiny tolerance, unlike
+	 * {@link #equals(Object)}, which is exact.
+	 */
 	public static boolean opEquals(PointD lhs, PointD rhs) {
 		return InternalClipper.isAlmostZero(lhs.x - rhs.x) && InternalClipper.isAlmostZero(lhs.y - rhs.y);
 	}
@@ -60,18 +64,25 @@ public final class PointD {
 		return !InternalClipper.isAlmostZero(lhs.x - rhs.x) || !InternalClipper.isAlmostZero(lhs.y - rhs.y);
 	}
 
+	/**
+	 * Compares coordinates exactly, so that equality is transitive and consistent
+	 * with {@link #hashCode()}. (0.0 equals -0.0, and NaN equals NaN.)
+	 *
+	 * @see #opEquals(PointD, PointD)
+	 */
 	@Override
 	public final boolean equals(Object obj) {
 		if (obj instanceof PointD) {
 			PointD p = (PointD) obj;
-			return opEquals(this, p);
+			// nb: adding 0.0 turns -0.0 into 0.0
+			return Double.compare(x + 0.0, p.x + 0.0) == 0 && Double.compare(y + 0.0, p.y + 0.0) == 0;
 		}
 		return false;
 	}
 
 	@Override
 	public final int hashCode() {
-		return Double.hashCode(x * 31 + y);
+		return 31 * Double.hashCode(x + 0.0) + Double.hashCode(y + 0.0);
 	}
 
 	@Override
