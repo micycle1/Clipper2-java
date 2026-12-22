@@ -46,13 +46,13 @@ solution.get(0).forEach(p -> System.out.println(p.toString()));
 *Clipper2-java* is available as a Maven/Gradle artifact via [Jitpack](https://jitpack.io/#micycle1/Clipper2-java).
 
 ## Benchmark
-_lightbringer's_ Java [port](https://github.com/lightbringer/clipper-java) of Clipper1 is benchmarked against this project in the benchmarks. *Clipper2-java* is faster, which becomes more pronounced input size grows.
+_lightbringer's_ Java [port](https://github.com/lightbringer/clipper-java) of Clipper1 is benchmarked against this project in the benchmarks. *Clipper2-java* is faster: about 1.7x at 1000 edges, and about 2.6x at 2000 and 4000 edges (JDK 25, Ryzen 7 5800X).
 ```
-Benchmark               (edgeCount)  Mode  Cnt  Score   Error  Units
-Clipper1.Intersection         1000  avgt    2  0.209           s/op
-Clipper1.Intersection         2000  avgt    2  1.123           s/op
-Clipper1.Intersection         4000  avgt    2  9.691           s/op
-Clipper2.Intersection         1000  avgt    2  0.130           s/op
-Clipper2.Intersection         2000  avgt    2  0.852           s/op
-Clipper2.Intersection         4000  avgt    2  3.465           s/op
+Benchmark               (edgeCount)  Mode  Cnt   Score   Error  Units
+Clipper1.Intersection         1000  avgt   15   0.156 ± 0.011   s/op
+Clipper1.Intersection         2000  avgt   15   1.023 ± 0.143   s/op
+Clipper1.Intersection         4000  avgt   15  10.284 ± 0.892   s/op
+Clipper2.Intersection         1000  avgt   15   0.091 ± 0.007   s/op
+Clipper2.Intersection         2000  avgt   15   0.389 ± 0.018   s/op
+Clipper2.Intersection         4000  avgt   15   3.943 ± 0.156   s/op
 ```

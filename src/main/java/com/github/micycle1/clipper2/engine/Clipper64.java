@@ -28,7 +28,7 @@ public class Clipper64 extends ClipperBase {
 	 * polygons (to any level of nesting). And given that PolyTree64 and PolyTreeD
 	 * preserve these parent-child relationships, these two PolyTree classes will be
 	 * very useful to some users.
-	 * 
+	 *
 	 * @param clipType the clipping operation to perform
 	 * @param fillRule the fill rule used during clipping
 	 * @param solutionClosed receives the closed solution paths
@@ -53,7 +53,7 @@ public class Clipper64 extends ClipperBase {
 	/**
 	 * Executes the requested clipping operation and returns only closed solution
 	 * paths.
-	 * 
+	 *
 	 * @param clipType the clipping operation to perform
 	 * @param fillRule the fill rule used during clipping
 	 * @param solutionClosed receives the closed solution paths
@@ -66,7 +66,7 @@ public class Clipper64 extends ClipperBase {
 	/**
 	 * Executes the requested clipping operation and writes the nested closed-path
 	 * result to a {@link PolyTree64}.
-	 * 
+	 *
 	 * @param clipType the clipping operation to perform
 	 * @param fillRule the fill rule used during clipping
 	 * @param polytree receives the closed solution hierarchy
@@ -91,7 +91,7 @@ public class Clipper64 extends ClipperBase {
 	/**
 	 * Executes the requested clipping operation and writes the nested closed-path
 	 * result to a {@link PolyTree64}.
-	 * 
+	 *
 	 * @param clipType the clipping operation to perform
 	 * @param fillRule the fill rule used during clipping
 	 * @param polytree receives the closed solution hierarchy
@@ -103,7 +103,7 @@ public class Clipper64 extends ClipperBase {
 
 	/**
 	 * Loads preprocessed reusable path data into this clipper instance.
-	 * 
+	 *
 	 * @param reuseableData cached path data to load
 	 */
 	@Override

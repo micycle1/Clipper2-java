@@ -59,7 +59,7 @@ import com.github.micycle1.clipper2.rectclip.RectClipLines64;
  * rules generally match those of closed paths (polygons). However, when there
  * are both polyline and polygon subjects, the following clipping rules apply:
  * </p>
- * 
+ *
  * <ul>
  * <li><b>union operations</b> - polylines will be clipped by <b>any</b>
  * overlapping polygons so that only non-overlapped portions will be returned in
@@ -68,7 +68,7 @@ import com.github.micycle1.clipper2.rectclip.RectClipLines64;
  * clipped by 'clip' polygons, and there will be no interaction between
  * polylines and any subject polygons</li>
  * </ul>
- * 
+ *
  * <h2>Polygon Offsetting:</h2>
  * <p>
  * Geometric offsetting refers to the process of creating parallel curves that
@@ -332,7 +332,7 @@ public final class Clipper {
 	/**
 	 * This function is a generic alternative to the Intersect, Difference, Union
 	 * and XOR functions.
-	 * 
+	 *
 	 * @param clipType the boolean operation to perform.
 	 * @param subject the subject paths.
 	 * @param clip the clip paths, or {@code null}.
@@ -1277,10 +1277,10 @@ public final class Clipper {
 	}
 
 	public static double perpendicDistFromLineSqrd(Point64 pt, Point64 line1, Point64 line2) {
-		double a = (double) (pt.x - line1.x);
-		double b = (double) (pt.y - line1.y);
-		double c = (double) (line2.x - line1.x);
-		double d = (double) (line2.y - line1.y);
+		double a = pt.x - line1.x;
+		double b = pt.y - line1.y;
+		double c = line2.x - line1.x;
+		double d = line2.y - line1.y;
 		if (c == 0 && d == 0) {
 			return 0;
 		}
@@ -1506,7 +1506,7 @@ public final class Clipper {
 	 * inflating/shrinking) when paths may contain redundant segments. And removing
 	 * redundant segments is especially important when offsetting paths that have
 	 * themselves been offset.
-	 * 
+	 *
 	 * @param path the path to simplify.
 	 * @param epsilon the maximum permitted deviation from the original path.
 	 * @param isClosedPath whether the path should be treated as closed.
@@ -1631,7 +1631,7 @@ public final class Clipper {
 	 * inflating/shrinking) when paths may contain redundant segments. And removing
 	 * redundant segments is especially important when offsetting paths that have
 	 * themselves been offset.
-	 * 
+	 *
 	 * @param path the path to simplify.
 	 * @param epsilon the maximum permitted deviation from the original path.
 	 * @param isClosedPath whether the path should be treated as closed.

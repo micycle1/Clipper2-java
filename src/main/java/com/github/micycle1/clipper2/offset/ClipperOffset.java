@@ -903,14 +903,10 @@ public class ClipperOffset {
 	private double GetCrossingReach(Path64 path, int j, int k) {
 		final double sinA = InternalClipper.crossProduct(normals.get(j), normals.get(k));
 		final double cosA = InternalClipper.dotProduct(normals.get(j), normals.get(k));
-		if (sinA * groupDelta >= 0 || cosA < 0) {
-			return 0;
-		}
-
 		// when shrinking, only where rounding can move a tip across the other offset
 		// edge. Rounding the crossing can still leave a sliver about a unit wide where a
 		// shape is shrunk past its width.
-		if (!concaveCrossings && Math.abs(groupDelta) * (1 - cosA) >= 2) {
+		if (sinA * groupDelta >= 0 || cosA < 0 || (!concaveCrossings && Math.abs(groupDelta) * (1 - cosA) >= 2)) {
 			return 0;
 		}
 

@@ -335,7 +335,7 @@ abstract class ClipperBase {
 		/**
 		 * Adds paths that can later be loaded into a {@link Clipper64} instance via
 		 * {@link Clipper64#addReuseableData(ReuseableDataContainer64)}.
-		 * 
+		 *
 		 * @param paths the paths to cache
 		 * @param pt the role these paths will play in the clipping operation
 		 * @param isOpen whether the cached paths should be treated as open paths
@@ -443,7 +443,7 @@ abstract class ClipperBase {
 
 	/**
 	 * Returns whether collinear vertices are preserved in closed-path solutions.
-	 * 
+	 *
 	 * @return {@code true} when collinear vertices are preserved where possible
 	 */
 	public final boolean getPreserveCollinear() {
@@ -465,7 +465,7 @@ abstract class ClipperBase {
 
 	/**
 	 * Returns whether solution path orientation is reversed before being output.
-	 * 
+	 *
 	 * @return {@code true} when closed and open solution paths are returned in
 	 *         reverse order
 	 */
@@ -475,7 +475,7 @@ abstract class ClipperBase {
 
 	/**
 	 * Sets whether generated solution paths should use the reverse orientation.
-	 * 
+	 *
 	 * @param value {@code true} to reverse the orientation of generated paths
 	 */
 	public final void setReverseSolution(boolean value) {
@@ -841,7 +841,7 @@ abstract class ClipperBase {
 
 	/**
 	 * Adds a closed subject path.
-	 * 
+	 *
 	 * @param path the path to add
 	 */
 	public final void addSubject(Path64 path) {
@@ -864,7 +864,7 @@ abstract class ClipperBase {
 
 	/**
 	 * Adds one or more open subject paths (polylines) to the Clipper object.
-	 * 
+	 *
 	 * @param paths the open subject paths to add
 	 */
 	public final void addOpenSubject(Paths64 paths) {
@@ -880,7 +880,7 @@ abstract class ClipperBase {
 
 	/**
 	 * Adds one or more clip polygons to the Clipper object.
-	 * 
+	 *
 	 * @param paths the clip polygons to add
 	 */
 	public final void addClip(Paths64 paths) {
@@ -889,7 +889,7 @@ abstract class ClipperBase {
 
 	/**
 	 * Adds a path as either a subject or clip polygon.
-	 * 
+	 *
 	 * @param path the path to add
 	 * @param polytype the role the path will play in the clipping operation
 	 */
@@ -899,7 +899,7 @@ abstract class ClipperBase {
 
 	/**
 	 * Adds a path as either a closed polygon or an open path.
-	 * 
+	 *
 	 * @param path the path to add
 	 * @param polytype the role the path will play in the clipping operation
 	 * @param isOpen {@code true} when the path should be treated as open
@@ -912,7 +912,7 @@ abstract class ClipperBase {
 
 	/**
 	 * Adds multiple closed subject or clip polygons.
-	 * 
+	 *
 	 * @param paths the paths to add
 	 * @param polytype the role the paths will play in the clipping operation
 	 */
@@ -922,7 +922,7 @@ abstract class ClipperBase {
 
 	/**
 	 * Adds multiple subject or clip paths.
-	 * 
+	 *
 	 * @param paths the paths to add
 	 * @param polytype the role the paths will play in the clipping operation
 	 * @param isOpen {@code true} when the paths should be treated as open
@@ -939,7 +939,7 @@ abstract class ClipperBase {
 	 * Loads preprocessed path data created in a {@link ReuseableDataContainer64}.
 	 * Reusing cached data avoids rebuilding the internal vertex structures when the
 	 * same inputs are clipped repeatedly.
-	 * 
+	 *
 	 * @param reuseableData cached path data to load
 	 */
 	protected void addReuseableData(ReuseableDataContainer64 reuseableData) {
@@ -1950,7 +1950,7 @@ abstract class ClipperBase {
 	 * Executes the core clipping algorithm for the currently loaded input paths.
 	 * Subclasses call this before converting the generated solution into the desired
 	 * output format.
-	 * 
+	 *
 	 * @param ct the clipping operation to perform
 	 * @param fillRule the fill rule used during clipping
 	 * @param usePolytree whether the solution's nesting will be needed
@@ -3114,15 +3114,10 @@ abstract class ClipperBase {
 		final OutRec outrec = twist.isTwist ? twist.owner : null;
 		final TwistLoop loop = new TwistLoop(twist.pts.pt, twist.pts.next.pt, twist.pts.next.next.pt);
 
-		if (!loop.isMeasurable()) {
-			return false;
-		}
+		
 		// a small triangle is a region only when it has room for a point NEAR_DIST from
 		// each of its sides
-		if (IsVerySmallTriangle(twist.pts) && !loop.hasRoomInside()) {
-			return false;
-		}
-		if (!loop.init()) {
+		if (!loop.isMeasurable() || (IsVerySmallTriangle(twist.pts) && !loop.hasRoomInside()) || !loop.init()) {
 			return false;
 		}
 
@@ -3360,7 +3355,7 @@ abstract class ClipperBase {
 
 	/**
 	 * Converts a linked {@link OutPt} solution into a {@link Path64}.
-	 * 
+	 *
 	 * @param op the linked solution points to convert
 	 * @param reverse whether to traverse the points in reverse order
 	 * @param isOpen whether the source path is open
@@ -3403,7 +3398,7 @@ abstract class ClipperBase {
 
 	/**
 	 * Builds closed and open path solutions from the current clipping result.
-	 * 
+	 *
 	 * @param solutionClosed receives closed solution paths
 	 * @param solutionOpen receives open solution paths
 	 * @return always {@code true}
@@ -3679,7 +3674,7 @@ abstract class ClipperBase {
 	/**
 	 * Builds a polygon tree, preserving parent-child nesting information, and
 	 * collects any open solution paths.
-	 * 
+	 *
 	 * @param polytree receives the closed solution hierarchy
 	 * @param solutionOpen receives open solution paths
 	 */
@@ -3715,7 +3710,7 @@ abstract class ClipperBase {
 
 	/**
 	 * Returns the bounding rectangle of all currently loaded input paths.
-	 * 
+	 *
 	 * @return the bounds of the loaded paths, or an empty rectangle when no paths
 	 *         have been added
 	 */

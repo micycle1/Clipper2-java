@@ -15,7 +15,7 @@ import com.github.micycle1.clipper2.core.Rect64;
  * This function is extremely fast when compared to the Library's general
  * purpose Intersect clipper. Where Intersect has roughly O(n³) performance,
  * RectClipLines64 has O(n) performance.
- * 
+ *
  * @since 1.0.6
  */
 public class RectClipLines64 extends RectClip64 {

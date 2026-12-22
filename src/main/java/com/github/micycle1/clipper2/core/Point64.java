@@ -56,7 +56,7 @@ public final class Point64 {
 	public void setY(double y) {
 		this.y = InternalClipper.round(y);
 	}
-	
+
 	/**
 	 * Set x,y of this point equal to another.
 	 * @param other
