@@ -16,6 +16,7 @@ import com.github.micycle1.clipper2.core.FillRule;
 import com.github.micycle1.clipper2.core.InternalClipper;
 import com.github.micycle1.clipper2.core.Path64;
 import com.github.micycle1.clipper2.core.PathD;
+import com.github.micycle1.clipper2.core.PathType;
 import com.github.micycle1.clipper2.core.Paths64;
 import com.github.micycle1.clipper2.core.PathsD;
 import com.github.micycle1.clipper2.core.Point64;
@@ -90,6 +91,30 @@ class TestPortRegressions {
 		clipper.addSubject(Clipper.makePath(new long[] { 0, 0, 10, 0, 10, 20, 0, 0 })); // explicitly closed
 		clipper.addSubject(Clipper.makePath(new long[] { -5, 5 }));
 		assertEquals(new Rect64(-5, 0, 10, 20).asPath(), clipper.getBounds().asPath());
+	}
+
+	@Test
+	void testClipperGetBoundsWithFlatOpenPaths() {
+		Clipper64 clipper = new Clipper64();
+		assertEquals(new Rect64().asPath(), clipper.getBounds().asPath()); // nothing loaded
+		clipper.addOpenSubject(Clipper.makePath(new long[] { 10, 20, 100, 20 }));
+		assertEquals(new Rect64(10, 20, 100, 20).asPath(), clipper.getBounds().asPath());
+
+		clipper.clear();
+		clipper.addOpenSubject(Clipper.makePath(new long[] { 10, 20, 10, 100 }));
+		assertEquals(new Rect64(10, 20, 10, 100).asPath(), clipper.getBounds().asPath());
+	}
+
+	@Test
+	void testClipperGetBoundsWithReuseableData() {
+		Clipper64.ReuseableDataContainer64 data = new Clipper64().new ReuseableDataContainer64();
+		data.addPaths(new Paths64(square(10, 90)), PathType.Subject, false);
+		Clipper64 clipper = new Clipper64();
+		clipper.addReuseableData(data);
+		assertEquals(new Rect64(10, 10, 90, 90).asPath(), clipper.getBounds().asPath());
+
+		clipper.addClip(square(50, 150));
+		assertEquals(new Rect64(10, 10, 150, 150).asPath(), clipper.getBounds().asPath());
 	}
 
 	@Test

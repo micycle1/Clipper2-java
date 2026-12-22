@@ -79,8 +79,11 @@ abstract class ClipperBase {
 		OutPt pts;
 		@Nullable
 		PolyPathBase polypath;
-		Rect64 bounds = new Rect64();
-		Path64 path = new Path64();
+		// both set by CheckBounds, so only when building a PolyTree
+		@Nullable
+		Rect64 bounds;
+		@Nullable
+		Path64 path;
 		boolean isOpen;
 		@Nullable
 		public List<Integer> splits = null;
@@ -192,7 +195,7 @@ abstract class ClipperBase {
 		Active nextInSEL; // next horizontal waiting to be processed (see PushHorz)
 		@Nullable
 		Vertex vertexTop;
-		LocalMinima localMin = new LocalMinima(); // the bottom of an edge 'bound' (also Vatti)
+		LocalMinima localMin; // the bottom of an edge 'bound' (also Vatti)
 		boolean isLeftBound;
 		JoinWith joinWith = JoinWith.None;
 
@@ -403,7 +406,7 @@ abstract class ClipperBase {
 	 */
 	static class Vertex {
 
-		Point64 pt = new Point64();
+		Point64 pt;
 		@Nullable
 		Vertex next;
 		@Nullable
@@ -950,6 +953,7 @@ abstract class ClipperBase {
 	 * @param reuseableData cached path data to load
 	 */
 	protected void addReuseableData(ReuseableDataContainer64 reuseableData) {
+		vertexList.addAll(reuseableData.vertexList); // for getBounds()
 		if (reuseableData.minimaList.isEmpty()) {
 			return;
 		}
@@ -3427,7 +3431,9 @@ abstract class ClipperBase {
 		solutionClosed.clear();
 		solutionOpen.clear();
 		solutionClosed.ensureCapacity(outrecList.size());
-		solutionOpen.ensureCapacity(outrecList.size());
+		if (hasOpenPaths) {
+			solutionOpen.ensureCapacity(outrecList.size());
+		}
 
 		int i = 0;
 		// outrecList.Count is not static here because
@@ -3459,14 +3465,19 @@ abstract class ClipperBase {
 		if (outrec.pts == null) {
 			return false;
 		}
-		if (!outrec.bounds.isEmpty()) {
+		if (outrec.bounds != null && !outrec.bounds.isEmpty()) {
 			return true;
 		}
 		CleanCollinear(outrec);
-		if (outrec.pts == null || !buildPath(outrec.pts, getReverseSolution(), false, outrec.path)) {
+		if (outrec.pts == null) {
 			return false;
 		}
-		outrec.bounds = InternalClipper.getBounds(outrec.path);
+		Path64 path = new Path64();
+		if (!buildPath(outrec.pts, getReverseSolution(), false, path)) {
+			return false;
+		}
+		outrec.path = path;
+		outrec.bounds = InternalClipper.getBounds(path);
 		return true;
 	}
 
@@ -3631,7 +3642,7 @@ abstract class ClipperBase {
 		// pre-condition: outrec will have valid bounds
 		// post-condition: if a valid path, outrec will have a polypath
 
-		if (outrec.polypath != null || outrec.bounds.isEmpty()) {
+		if (outrec.polypath != null || outrec.bounds == null || outrec.bounds.isEmpty()) {
 			return;
 		}
 
@@ -3744,7 +3755,8 @@ abstract class ClipperBase {
 			bounds.top = Math.min(bounds.top, v.pt.y);
 			bounds.bottom = Math.max(bounds.bottom, v.pt.y);
 		}
-		return bounds.isEmpty() ? new Rect64(0, 0, 0, 0) : bounds;
+		// nb: not isEmpty(), since flat paths have bounds too
+		return bounds.isValid() ? bounds : new Rect64();
 	}
 
 }
