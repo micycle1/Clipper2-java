@@ -1,58 +1,67 @@
-[![](https://jitpack.io/v/micycle1/Clipper2-java.svg)](https://jitpack.io/#micycle1/Clipper2-java)
+[![JitPack](https://jitpack.io/v/micycle1/Clipper2-java.svg)](https://jitpack.io/#micycle1/Clipper2-java)
 
 # Clipper2-java
-A Java port of _[Clipper2](https://github.com/PolyClipping/Clipper2)_, an open source freeware library that performs robust 2D line and polygon clipping, and offsetting.
 
-## What is Clipper2-java?
+A Java port of [Clipper2](https://github.com/AngusJohnson/Clipper2), a fast and robust library for 2D polygon clipping and offsetting.
 
-Clipper2-java is a fast planar geometry library for:
+- **Boolean operations** on polygons and polylines: intersection, union, difference, XOR
+- **Offsetting** (inflating/deflating) of polygons and polylines
+- **Rectangle clipping**, a faster path for clipping to a rectangle
+- **Minkowski** sum and difference
+- **Utilities**: area, bounds, point-in-polygon, path simplification and more
 
-- **Boolean clipping** of polygons and polylines: `Intersection`, `Union`, `Difference`, `Xor`
-- **Offsetting / buffering** (inflate/deflate) of closed polygons and open polylines (`ClipperOffset` / `Clipper.InflatePaths`)
-- **Rectangle clipping** for polygons and polylines (`RectClip`, `RectClipLines`)
-- **Minkowski sum/difference**
-- Utilities: area, bounds, orientation, simplification (RDP), trimming duplicates/collinear vertices
+It follows the behaviour of Clipper2 3.0 (C++ only), while keeping an interface close to Clipper2's C# version, which ended at 2.0.1.
+
+## Installation
+
+Requires Java 8 or later. Available from [JitPack](https://jitpack.io/#micycle1/Clipper2-java); replace `VERSION` with the version on the badge above.
+
+```xml
+<repository>
+    <id>jitpack.io</id>
+    <url>https://jitpack.io</url>
+</repository>
+
+<dependency>
+    <groupId>com.github.micycle1</groupId>
+    <artifactId>Clipper2-java</artifactId>
+    <version>VERSION</version>
+</dependency>
+```
+
+For Gradle, add `maven { url 'https://jitpack.io' }` to your repositories and depend on `com.github.micycle1:Clipper2-java:VERSION`.
 
 ## Usage
 
-### Overview
-
-The behaviour of *Clipper2-java* follows version 3.0 of Clipper2, which is C++ only. Its interface still aims to match the C# version that Clipper2 shipped up to version 2.0.1.
-
-For simple use cases, the static methods in `Clipper` class are sufficient.
-
-For advanced scenarios (open paths, PolyTree nesting, reusing engines), use `Clipper64` / `ClipperD` directly.
-
-### Coordinates & precision
-
-Note Clipper2’s core algorithms operate on **integer coordinates** for numerical robustness.
-
-- Use **`Path64` / `Paths64`** (with `long` coordinates) for best performance and robustness.
-- Use **`PathD` / `PathsD`** (with `double` coordinates) for convenience. These are **scaled and rounded to integers internally** using a user-specified precision.
-
-### Example
-
 ```java
-Paths64 subj = new Paths64();
+import com.github.micycle1.clipper2.Clipper;
+import com.github.micycle1.clipper2.core.*;
+import com.github.micycle1.clipper2.offset.*;
+
+Paths64 subject = new Paths64();
 Paths64 clip = new Paths64();
-subj.add(Clipper.makePath(new int[] { 100, 50, 10, 79, 65, 2, 65, 98, 10, 21 }));
+subject.add(Clipper.makePath(new int[] { 100, 50, 10, 79, 65, 2, 65, 98, 10, 21 })); // x, y, x, y, ...
 clip.add(Clipper.makePath(new int[] { 98, 63, 4, 68, 77, 8, 52, 100, 19, 12 }));
-Paths64 solution = Clipper.union(subj, clip, FillRule.NonZero);
-solution.get(0).forEach(p -> System.out.println(p.toString()));
+
+Paths64 union = Clipper.union(subject, clip, FillRule.NonZero);
+Paths64 inflated = Clipper.inflatePaths(union, 10, JoinType.Round, EndType.Polygon);
 ```
 
-### Installation (Maven / Gradle)
+The static methods in `Clipper` cover most needs. Use `Clipper64` / `ClipperD` directly for open paths, nested results (`PolyTree`) or engine reuse, and `ClipperOffset` for finer control over offsetting.
 
-*Clipper2-java* is available as a Maven/Gradle artifact via [Jitpack](https://jitpack.io/#micycle1/Clipper2-java).
+### Choosing a coordinate type
+
+Clipper2 computes with integers for numerical robustness.
+
+- `Path64` / `Paths64` hold `long` coordinates, and are the fastest and most robust choice.
+- `PathD` / `PathsD` hold `double` coordinates for convenience. They are scaled and rounded to integers internally, by default to 2 decimal places (8 for `inflatePaths`); most methods accept a `precision` argument to change this.
 
 ## Benchmark
-_lightbringer's_ Java [port](https://github.com/lightbringer/clipper-java) of Clipper1 is benchmarked against this project in the benchmarks. *Clipper2-java* is faster: about 1.7x at 1000 edges, and about 2.6x at 2000 and 4000 edges (JDK 25, Ryzen 7 5800X).
-```
-Benchmark               (edgeCount)  Mode  Cnt   Score   Error  Units
-Clipper1.Intersection         1000  avgt   15   0.156 ± 0.011   s/op
-Clipper1.Intersection         2000  avgt   15   1.023 ± 0.143   s/op
-Clipper1.Intersection         4000  avgt   15  10.284 ± 0.892   s/op
-Clipper2.Intersection         1000  avgt   15   0.091 ± 0.007   s/op
-Clipper2.Intersection         2000  avgt   15   0.389 ± 0.018   s/op
-Clipper2.Intersection         4000  avgt   15   3.943 ± 0.156   s/op
-```
+
+Intersection time compared with [clipper-java](https://github.com/lightbringer/clipper-java), a port of the original Clipper (JDK 25, Ryzen 7 5800X; lower is better):
+
+| Edges | Clipper1 (s) | Clipper2-java (s) | Speedup |
+|------:|-------------:|------------------:|--------:|
+| 1000 | 0.156 ± 0.011 | 0.091 ± 0.007 | 1.7× |
+| 2000 | 1.023 ± 0.143 | 0.389 ± 0.018 | 2.6× |
+| 4000 | 10.284 ± 0.892 | 3.943 ± 0.156 | 2.6× |
