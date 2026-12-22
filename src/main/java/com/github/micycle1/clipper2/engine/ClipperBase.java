@@ -146,6 +146,8 @@ abstract class ClipperBase {
 		public @Nullable OutPt leftOp;
 		public @Nullable OutPt rightOp;
 		public boolean leftToRight;
+		// no segment from this one on (once sorted) reaches further left than this
+		long minX;
 
 		public HorzSegment(OutPt op) {
 			leftOp = op;
@@ -595,12 +597,17 @@ abstract class ClipperBase {
 		return IsMaxima(ae.vertexTop);
 	}
 
-	private static Active GetMaximaPair(Active ae) {
+	private Active GetMaximaPair(Active ae) {
 		Active ae2 = null;
 		ae2 = ae.nextInAEL;
 		while (ae2 != null) {
 			if (ae2.vertexTop == ae.vertexTop) {
 				return ae2; // Found!
+			}
+			// on a sorted beam the pair can't be beyond the maxima (otherwise curX may be
+			// out of order)
+			if (curXAtTop && ae2.curX > ae.top.x) {
+				return null;
 			}
 			ae2 = ae2.nextInAEL;
 		}
@@ -2666,6 +2673,11 @@ abstract class ClipperBase {
 
 		if (result) {
 			hs.leftOp.horz = hs;
+			// a run that backtracks can extend left of leftOp
+			hs.minX = opP.pt.x;
+			for (OutPt o = opP; o != opN; o = o.next) {
+				hs.minX = Math.min(hs.minX, o.next.pt.x);
+			}
 		} else {
 			hs.rightOp = null; // (for sorting)
 		}
@@ -2712,12 +2724,20 @@ abstract class ClipperBase {
 			return;
 		}
 		horzSegList.sort(this::HorzSegSort);
+		// joining moves leftOp, so the sort order alone can't end the search below
+		for (int i = k - 2; i >= 0; i--) {
+			HorzSegment hs = horzSegList.get(i);
+			hs.minX = Math.min(hs.minX, horzSegList.get(i + 1).minX);
+		}
 
 		for (int i = 0; i < k - 1; i++) {
 			HorzSegment hs1 = horzSegList.get(i);
 			// for each HorzSegment, find others that overlap
 			for (int j = i + 1; j < k; j++) {
 				HorzSegment hs2 = horzSegList.get(j);
+				if (hs2.minX >= hs1.rightOp.pt.x) {
+					break; // no later segment can overlap hs1
+				}
 				if ((hs2.leftOp.pt.x >= hs1.rightOp.pt.x) || (hs2.leftToRight == hs1.leftToRight) || (hs2.rightOp.pt.x <= hs1.leftOp.pt.x)) {
 					continue;
 				}
